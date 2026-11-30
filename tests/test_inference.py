@@ -18,8 +18,10 @@ from pydantic import SecretStr, ValidationError
 
 from app.inference import (InferenceConfig, InferenceContext, InferenceError,
                            ServerSettings, generate_structured, normalize_url,
-                           resolve_context, test_inference as probe)
+                           resolve_context, list_local_models, test_inference as probe)
 from app.workflow.pydantic_models import PautaOrdenada, MatrizVaciadoRaw, RevisionCodificacion
+
+from app.codebook import default_catalog
 
 GROUP = {"evaluadas": [{"id": "P1", "pregunta_evaluada": "Pregunta", "interaccion_textual": "Respuesta"}], "sondeos": []}
 ROW = {"id": "P1", "tipo": "evaluada", "pregunta": "Pregunta", "codigo": "Responde correctamente", "comentario_pregunta": "Correcta", "extracto_1": "Respuesta", "extracto_2": "", "extracto_3": "", "reflexion_codigo": "Sin dificultad"}
@@ -29,6 +31,38 @@ SAMPLES = {PautaOrdenada: {"grupos": [GROUP]}, MatrizVaciadoRaw: {"filas": [ROW]
 
 def local(**kwargs):
     return resolve_context(InferenceConfig(mode="local", **kwargs), None, ServerSettings())
+
+
+class ModelCatalogTests(unittest.TestCase):
+    def test_catalog_uses_selected_url_and_auth_without_redirects(self):
+        original_client = httpx.Client
+        def handle(request):
+            self.assertEqual(str(request.url), 'http://localhost:8000/v1/models')
+            self.assertEqual(request.headers['authorization'], 'Bearer catalog-secret')
+            return httpx.Response(200, json={'data': [{'id':'qwen'}, {'id':'qwen'}, {'id':'llama'}, {'id':'catalog-secret'}, {'wrong':'entry'}]})
+        class transport(original_client):
+            def __init__(self, **kwargs):
+                self_test.assertFalse(kwargs['follow_redirects'])
+                self_test.assertFalse(kwargs['trust_env'])
+                super().__init__(transport=httpx.MockTransport(handle), **kwargs)
+        self_test = self
+        context = resolve_context(InferenceConfig(authentication='api_key'), SecretStr('catalog-secret'), ServerSettings())
+        with patch('app.inference.httpx.Client', transport):
+            self.assertEqual(list_local_models(context), ['llama', 'qwen'])
+
+    def test_catalog_errors_are_safe_and_empty_catalog_is_valid(self):
+        original_client = httpx.Client
+        for status, body in [(200, {'data': []}), (200, {'unexpected': []}), (401, {'secret':'private'}), (302, {})]:
+            class transport(original_client):
+                def __init__(self, **kwargs):
+                    super().__init__(transport=httpx.MockTransport(lambda request: httpx.Response(status, json=body)), **kwargs)
+            with patch('app.inference.httpx.Client', transport):
+                if status == 200 and 'data' in body:
+                    self.assertEqual(list_local_models(local()), [])
+                else:
+                    with self.assertRaises(InferenceError) as error:
+                        list_local_models(local())
+                    self.assertNotIn('private', str(error.exception))
 
 
 class SettingsTests(unittest.TestCase):
@@ -63,8 +97,8 @@ class SettingsTests(unittest.TestCase):
 
     def test_openai_requires_own_key(self):
         with self.assertRaises(InferenceError):
-            resolve_context(InferenceConfig(), None, ServerSettings(local_key=SecretStr('local')))
-        cloud = resolve_context(InferenceConfig(), SecretStr('web'), ServerSettings())
+            resolve_context(InferenceConfig(mode='openai'), None, ServerSettings(local_key=SecretStr('local')))
+        cloud = resolve_context(InferenceConfig(mode='openai'), SecretStr('web'), ServerSettings())
         self.assertEqual(cloud._credential.get_secret_value(), 'web')
         self.assertIsNone(local()._credential)
 
@@ -212,7 +246,7 @@ class GraphTests(unittest.TestCase):
                 return RevisionCodificacion(**{**REVIEW, 'revision':retry, 'score':0.2 if retry else 1})
             finally:
                 with guard: active -= 1
-        state = {'bloque_preguntas': {'grupos':[{'id':f'block-{i}'} for i in range(count)]}, 'contexto_estudio':'test'}
+        state = {'codebook': default_catalog(), 'bloque_preguntas': {'grupos':[{'evaluadas': [{'id':f'block-{i}'}], 'sondeos': []} for i in range(count)]}, 'contexto_estudio':'test'}
         with patch('app.workflow.sub_agent.generate_structured', side_effect=generate), contextlib.redirect_stdout(io.StringIO()):
             result = self.workflow.fanout_a_subagente(state, {}, Runtime(context=ctx))
         return result, peak, coding_counts
@@ -239,7 +273,7 @@ class GraphTests(unittest.TestCase):
 
     def test_consolidation_and_excel_export(self):
         result, _, _ = self.execute_blocks(4, 'local', 2)
-        state = self.workflow.construccion_matriz_final(result)
+        state = {**self.workflow.construccion_matriz_final(result), "codebook": default_catalog()}
         state.update(self.workflow.agregar_macrocategoria(state))
         self.assertEqual([row['id'] for row in state['revision_matriz']['rows']], [f'block-{i}' for i in range(4)])
         with tempfile.TemporaryDirectory() as directory:
@@ -253,13 +287,27 @@ class GraphTests(unittest.TestCase):
 
 class ApiTests(unittest.TestCase):
     def setUp(self):
+        from app import database
+        from sqlalchemy import create_engine, event
+        from sqlalchemy.orm import sessionmaker
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        engine = create_engine('sqlite:///' + str(Path(self.directory.name) / 'test.sqlite3'), connect_args={'check_same_thread': False})
+        event.listen(engine, 'connect', database.configure_sqlite)
+        self.addCleanup(engine.dispose)
+        for name, value in [('engine', engine), ('Session', sessionmaker(engine, expire_on_commit=False)), ('DATA_DIR', Path(self.directory.name))]:
+            patcher = patch.object(database, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        # Existing folders must not be imported into a test database.
+        Path(self.directory.name, '.legacy-imported').touch()
         from app.main import app
         from app.api import runtime
         self.runtime = runtime
         self.client = TestClient(app)
         self.client.__enter__()
         self.app = app
-        runtime.WORKFLOW_STATE.update(running=False, inference=None, logs=[], files=[])
+        runtime.WORKFLOW_STATE.update(project_id=None, running=False, inference=None, logs=[], files=[])
 
     def tearDown(self):
         self.client.__exit__(None, None, None)
@@ -272,17 +320,30 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(response.json()['success'])
         self.assertNotIn('web-secret', self.client.post('/workflow/start', json=['web-secret']).text)
 
-    def test_legacy_start_and_snapshot(self):
+    def test_project_start_and_snapshot(self):
         self.app.state.inference_settings = ServerSettings(SecretStr('server-secret'))
-        with patch('app.api.routes.workflow.list_files', return_value=[{'name':'test.docx'}]), patch('app.api.routes.workflow.remove_stale_markdown_files', return_value=0), patch('app.api.routes.workflow.threading.Thread') as thread:
-            response = self.client.post('/workflow/start', json={'contexto_estudio':'estudio'})
+        project = self.client.post('/api/projects', json={'name': 'Test'}).json()['project']['id']
+        self.client.post('/upload/document', params={'project': project}, files={'file': ('test.pdf', b'pdf', 'application/pdf')})
+        self.client.post('/upload/csv', params={'project': project}, files={'file': ('guide.csv', b'id,text', 'text/csv')})
+        with patch('app.api.routes.workflow.threading.Thread') as thread:
+            response = self.client.post('/workflow/start', json={'project_id': project, 'contexto_estudio':'estudio', 'inference':{'extraction_model':'chosen', 'coding_model':'chosen', 'review_model':'chosen'}})
         self.assertTrue(response.json()['success'])
         args = thread.call_args.kwargs['args']
         context = args[2]
-        self.assertEqual(context.config, InferenceConfig())
-        self.assertEqual(context._credential.get_secret_value(), 'server-secret')
-        self.assertNotIn('server-secret', self.client.get('/workflow/status').text)
+        self.assertEqual(context.config, InferenceConfig(extraction_model='chosen', coding_model='chosen', review_model='chosen'))
+        self.assertEqual(context.config.mode, 'local')
+        self.assertEqual(context.config.profile, 'omlx')
+        self.assertIsNone(context._credential)
+        self.assertNotIn('server-secret', self.client.get('/workflow/status', params={'project': project}).text)
         self.assertNotIn('server-secret', response.text)
+
+    def test_model_catalog_endpoint_resolves_managed_local_key(self):
+        self.app.state.inference_settings = ServerSettings(local_key=SecretStr('managed-local'), local_url='http://localhost:8000/v1')
+        with patch('app.api.routes.workflow.list_local_models', return_value=['local-qwen']) as catalog:
+            response = self.client.post('/workflow/local-models', json={})
+        self.assertEqual(response.json(), {'success':True, 'models':['local-qwen']})
+        self.assertEqual(catalog.call_args.args[0]._credential.get_secret_value(), 'managed-local')
+        self.assertNotIn('managed-local', response.text)
 
     def test_test_endpoint_isolated_web_credentials(self):
         self.app.state.inference_settings = ServerSettings()
@@ -292,10 +353,10 @@ class ApiTests(unittest.TestCase):
             return {'success':True, 'stages':[]}
         with patch('app.api.routes.workflow.test_inference', side_effect=test):
             for key in ['alice-secret', 'bob-secret']:
-                result = self.client.post('/workflow/test-inference', json={'api_key':key})
+                result = self.client.post('/workflow/test-inference', json={'api_key':key, 'inference':{'mode':'openai', 'extraction_model':'chosen', 'coding_model':'chosen', 'review_model':'chosen'}})
                 self.assertTrue(result.json()['success'])
                 self.assertNotIn(key, result.text)
-            self.assertFalse(self.client.post('/workflow/test-inference', json={}).json()['success'])
+            self.assertFalse(self.client.post('/workflow/test-inference', json={'inference':{'mode':'openai'}}).json()['success'])
         self.assertEqual([c._credential.get_secret_value() for c in contexts], ['alice-secret','bob-secret'])
         self.assertFalse(self.client.get('/workflow/inference-capabilities').json()['openai_key_available'])
 
@@ -337,11 +398,11 @@ class TraceTests(unittest.TestCase):
         instrumentor.instrument(tracer_provider=provider)
         original_client = httpx.Client
         secret = 'trace-private-credential'
-        ctx = resolve_context(InferenceConfig(mode='local', local_concurrency=3), SecretStr(secret), ServerSettings(local_key=SecretStr(secret), local_url='http://localhost:11434/v1'))
+        ctx = resolve_context(InferenceConfig(mode='local', local_concurrency=3), SecretStr(secret), ServerSettings(local_key=SecretStr(secret), local_url='http://localhost:8000/v1'))
         def handle(request):
             payload = json.loads(request.content)
             name = payload['response_format']['json_schema']['name']
-            sample = {'PautaOrdenada': {'grupos':[GROUP]*5}, 'MatrizVaciadoRaw':{'filas':[ROW]}, 'RevisionCodificacion': REVIEW}[name]
+            sample = {'PautaOrdenada': {'grupos':[GROUP]*5}, 'MatrizCatalogo':{'filas':[ROW]}, 'RevisionCodificacion': REVIEW}[name]
             return httpx.Response(200,json={'id':'test','object':'chat.completion','created':1,'model':'test','choices':[{'index':0,'finish_reason':'stop','message':{'role':'assistant','content':json.dumps(sample)}}]})
         class transport(original_client):
             def __init__(self, **kwargs):
@@ -354,7 +415,7 @@ class TraceTests(unittest.TestCase):
                 def redirected(value):
                     return original_path(directory) if value == 'matriz_vaciado' else original_path(value)
                 with patch('app.workflow.agentic_workflow.Path', side_effect=redirected):
-                    result = agentic_workflow.workflow_app.invoke({'document_path':'synthetic.docx','csv_text':'P1','md_text':'','contexto_estudio':'Synthetic','matriz_vaciado_final':[],'revision_matriz':{}}, context=ctx)
+                    result = agentic_workflow.workflow_app.invoke({'codebook': default_catalog(), 'document_path':'synthetic.docx','csv_text':'P1','md_text':'','contexto_estudio':'Synthetic','matriz_vaciado_final':[],'revision_matriz':{}}, context=ctx)
                 self.assertTrue((Path(directory)/'synthetic.xlsx').exists())
                 self.assertNotIn(secret, output.getvalue())
             spans = exporter.get_finished_spans()

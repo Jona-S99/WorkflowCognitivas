@@ -18,6 +18,7 @@ from operator import add
 import polars as pl
 
 from app.workflow.pydantic_models import PautaOrdenada
+from app.codebook import validate_rows
 from app.workflow.sub_agent import sub_graph_compiled
 
 
@@ -26,6 +27,9 @@ from app.workflow.sub_agent import sub_graph_compiled
 # ---------------------------------------------------------------------------
 # Defino el estado global
 class State(TypedDict):
+    codebook: list[dict]
+    output_dir: NotRequired[str]
+    markdown_dir: NotRequired[str]
     document_path: NotRequired[str]
     document_name: NotRequired[str]
     csv_text: str
@@ -38,44 +42,6 @@ class State(TypedDict):
 
 # Inicializo el grafo con el estado global
 graph = StateGraph(State)
-
-# Mapeo código -> macrocategoría para enriquecer la matriz final.
-MACROCATEGORIA_DATA = [
-    ["Comprensión y comunicación", "Instrucciones inadecuadas"],
-    ["Comprensión y comunicación", "Instrucciones complicadas o poco claras"],
-    ["Comprensión y comunicación", "Dificultades en administración de la pregunta"],
-    ["Comprensión y comunicación", "Pregunta vaga"],
-    ["Comprensión y comunicación", "Conceptos complejos, técnicos o no definidos"],
-    ["Comprensión y comunicación", "Traslado de temas desde la pregunta anterior"],
-    ["Comprensión y comunicación", "Se necesita transición"],
-    ["Comprensión y comunicación", "Orden de las preguntas"],
-    ["Comprensión y comunicación", "Pregunta muy larga o fraseo complicado"],
-    ["Comprensión y comunicación", "Suposición errónea"],
-    ["Comprensión y comunicación", "Preguntas múltiples"],
-    ["Comprensión y comunicación", "Temas trasladados de la pregunta anterior"],
-    ["Comprensión y comunicación", "Periodo vago o variante"],
-    ["Estimación y juicio", "Estimación compleja de realizar"],
-    ["Estimación y juicio", "Potencialmente sensible o deseable socialmente"],
-    ["Recuerdo", "Escasez de información"],
-    ["Recuerdo", "Alto detalle requerido"],
-    ["Selección de la respuesta", "Categorías complejas o no definidas"],
-    ["Selección de la respuesta", "Categorías vagas"],
-    ["Selección de la respuesta", "Orden de las categorías"],
-    ["Selección de la respuesta", "Utiliza categorías erróneas"],
-    ["Selección de la respuesta", "Categorías de respuesta muy largas"],
-    ["Selección de la respuesta", "Categorías superpuestas"],
-    ["Selección de la respuesta", "Categorías múltiples"],
-    ["Selección de la respuesta", "Categorías faltantes"],
-    ["Otros", "Otros problemas"],
-    ["Otros", "Responde correctamente"],
-]
-
-MACROCATEGORIA_DF = pl.DataFrame(
-    MACROCATEGORIA_DATA,
-    schema=["macrocategoria", "codigo_base"],
-    orient="row",
-)
-
 
 # ---------------------------------------------------------------------------
 # Nodos del grafo
@@ -92,7 +58,7 @@ def convertir_documentos_markdown(state: State) -> dict:
     document_path = state.get("document_path")
     if document_path:
         nombre_documento = Path(document_path).stem
-        contenido_md = convertir_documento(document_path)
+        contenido_md = convertir_documento(document_path, state.get("markdown_dir"))
         return {"md_text": contenido_md, "document_name": nombre_documento}
 
     convertir_entrevistas()
@@ -230,6 +196,7 @@ def fanout_a_subagente(state: State, config: RunnableConfig, runtime: Runtime[In
     append_workflow_log(f"Bloques={len(grupos)}; concurrencia efectiva={limit}.")
     tasks = [{
         "bloque": bloque,
+        "codebook": state["codebook"],
         "contexto_estudio_sub": state.get("contexto_estudio", ""),
         "intentos": 0, "matriz_vaciado_raw": {}, "score": 0.0,
         "revision": False, "comentarios_revision": "", "warning": False,
@@ -388,32 +355,18 @@ def agregar_macrocategoria(state: State) -> dict:
             }
         )
 
-    # Normaliza el código para mapear variantes del tipo
-    # "Pregunta vaga: Ambigüedad..." -> "Pregunta vaga".
-    df = df.with_columns(
-        pl.col("codigo")
-        .cast(pl.Utf8)
-        .fill_null("")
-        .str.strip_chars()
-        .str.split_exact(":", 1)
-        .struct.field("field_0")
-        .str.strip_chars()
-        .alias("codigo_base")
+    catalog = state["codebook"]
+    try:
+        validate_rows(rows, catalog)
+    except ValueError as error:
+        raise InferenceError(str(error)) from None
+    mapping = pl.DataFrame(catalog).select("codigo", "macrocategoria")
+    df_con_macro = df.join(mapping, on="codigo", how="left", validate="m:1", maintain_order="left")
+    if df_con_macro.filter((pl.col("tipo") == "evaluada") & pl.col("macrocategoria").is_null()).height:
+        raise InferenceError("Error de integridad: una evaluada no tiene macrocategoría en el libro activo.")
+    df_con_macro = df_con_macro.with_columns(
+        pl.when(pl.col("tipo") == "sondeo").then(pl.lit("")).otherwise(pl.col("macrocategoria")).alias("macrocategoria")
     )
-
-    df_con_macro = df.join(MACROCATEGORIA_DF, on="codigo_base", how="left", maintain_order="left").drop(
-        "codigo_base"
-    )
-
-    if "macrocategoria" in df_con_macro.columns:
-        df_con_macro = df_con_macro.with_columns(
-            pl.when(
-                pl.col("codigo").cast(pl.Utf8).fill_null("").str.strip_chars() == ""
-            )
-            .then(pl.lit(""))
-            .otherwise(pl.col("macrocategoria").fill_null("Sin clasificar"))
-            .alias("macrocategoria")
-        )
 
     print("Matriz final con macrocategoría:")
     print(df_con_macro)
@@ -437,12 +390,22 @@ def exportar_matriz_xlsx(state: State) -> dict:
     else:
         df = pl.DataFrame()
 
+    try:
+        validate_rows(rows, state["codebook"])
+        macros = {item["codigo"]: item["macrocategoria"] for item in state["codebook"]}
+        for row in rows:
+            expected = "" if row["tipo"] == "sondeo" else macros[row["codigo"]]
+            if row.get("macrocategoria") != expected:
+                raise ValueError("Error de integridad: macrocategoría distinta del libro activo.")
+    except ValueError as error:
+        raise InferenceError(str(error)) from None
+
     nombre_base = state.get("document_name")
     if not nombre_base:
         document_path = state.get("document_path", "")
         nombre_base = Path(document_path).stem if document_path else "matriz_vaciado"
 
-    carpeta_salida = Path("matriz_vaciado")
+    carpeta_salida = Path(state.get("output_dir", "matriz_vaciado"))
     carpeta_salida.mkdir(parents=True, exist_ok=True)
     ruta_xlsx = carpeta_salida / f"{nombre_base}.xlsx"
 

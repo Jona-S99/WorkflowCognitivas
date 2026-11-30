@@ -1,18 +1,29 @@
+import copy
+from pathlib import Path
 import threading
 import time
 import uuid
+from typing import Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, HTTPException
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, ConfigDict, SecretStr
-from app.inference import InferenceConfig, InferenceError, resolve_context, public_error, test_inference
+from pydantic import BaseModel, ConfigDict, SecretStr, Field
+from app.inference import InferenceConfig, InferenceError, resolve_context, public_error, test_inference, list_local_models, check_connection
 
 
 class StartRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    contexto_estudio: str = ""
+    project_id: str | None = None
+    mode: Literal["pending", "selected"] = "pending"
+    document_ids: list[str] = Field(default_factory=list)
+    contexto_estudio: str = Field(default="", max_length=200000)
     inference: InferenceConfig = InferenceConfig()
     api_key: SecretStr | None = None
+
+
+def require_models(config):
+    if not all(getattr(config, stage + "_model").strip() for stage in ("extraction", "coding", "review")):
+        raise InferenceError("Selecciona un modelo para extracción, codificación y revisión.")
 
 
 async def parse_request(request):
@@ -24,16 +35,11 @@ async def parse_request(request):
 
 
 from app.api.runtime import (
-    ALLOWED_DOC_EXTENSIONS,
-    CSV_DIR,
-    DOCS_DIR,
     WORKFLOW_LOCK,
     WORKFLOW_STATE,
     append_workflow_log,
-    list_files,
-    remove_stale_markdown_files,
     run_workflow_job,
-    snapshot_workflow_state,
+    persist_workflow_state,
 )
 
 
@@ -45,10 +51,31 @@ async def inference_capabilities(request: Request):
     return request.app.state.inference_settings.capabilities()
 
 
+@router.post("/local-models")
+async def local_models(request: Request):
+    try:
+        payload = await parse_request(request)
+        context = resolve_context(payload.inference, payload.api_key, request.app.state.inference_settings)
+        return {"success": True, "models": await run_in_threadpool(list_local_models, context)}
+    except Exception as error:
+        return {"success": False, "message": public_error(error), "models": []}
+
+
+@router.post("/test-connection")
+async def workflow_test_connection(request: Request):
+    try:
+        payload = await parse_request(request)
+        context = resolve_context(payload.inference, payload.api_key, request.app.state.inference_settings)
+        return await run_in_threadpool(check_connection, context)
+    except Exception as error:
+        return {"success": False, "message": public_error(error)}
+
+
 @router.post("/test-inference")
 async def workflow_test_inference(request: Request):
     try:
         payload = await parse_request(request)
+        require_models(payload.inference)
         context = resolve_context(payload.inference, payload.api_key, request.app.state.inference_settings)
         return await run_in_threadpool(test_inference, context)
     except Exception as error:
@@ -59,6 +86,7 @@ async def workflow_test_inference(request: Request):
 async def workflow_start(request: Request):
     try:
         payload = await parse_request(request)
+        require_models(payload.inference)
         inference = resolve_context(payload.inference, payload.api_key, request.app.state.inference_settings)
     except Exception as error:
         return {"success": False, "message": public_error(error)}
@@ -70,35 +98,44 @@ async def workflow_start(request: Request):
             "message": "Debes ingresar el contexto del estudio antes de codificar.",
         }
 
-    # Los Markdown son derivados de las transcripciones. Si una carga se borró,
-    # el workflow no debe arrancar con restos de conversiones anteriores.
-    removed_markdown = remove_stale_markdown_files()
-    if removed_markdown:
-        append_workflow_log(
-            f"Se eliminaron {removed_markdown} Markdown huérfano(s) antes de codificar.",
-            "warning",
-        )
-
-    docs = list_files(DOCS_DIR, ALLOWED_DOC_EXTENSIONS)
-    csv_files = list_files(CSV_DIR, {".csv"})
-
-    if not docs:
-        return {
-            "success": False,
-            "message": "No hay transcripciones cargadas para codificar.",
-        }
-    if not csv_files:
-        return {"success": False, "message": "No hay CSV cargado para codificar."}
+    from app.api.routes.projects import require_project
+    from app.database import Session, Project, Document, Execution
+    from sqlalchemy import select
+    project_id = require_project(payload.project_id or "")
 
     with WORKFLOW_LOCK:
+        require_project(project_id)
         if WORKFLOW_STATE["running"]:
-            return {
-                "success": False,
-                "running": True,
-                "message": "Ya existe una codificación en curso.",
-            }
+            return {"success": False, "running": True, "message": "Ya existe una codificación en curso."}
+        # Mutations use the same lock, so each job captures a coherent input set.
+        with Session() as db:
+            from app.codebook import effective_book
+            try:
+                codebook = copy.deepcopy(effective_book(db.get(Project, project_id)))
+            except ValueError as error:
+                return {"success": False, "message": str(error)}
+            records = list(db.scalars(select(Document).where(Document.project_id == project_id).order_by(Document.modified_at.desc())))
+            from app.interviews import interview_states
+            states = interview_states(db, project_id)
+            if payload.mode == "selected":
+                chosen = set(payload.document_ids)
+                eligible = {d["id"] for d in states if d["download_url"]}
+                if not chosen or not chosen.issubset(eligible):
+                    return {"success": False, "message": "Selecciona entrevistas del proyecto con resultados previos válidos."}
+            else:
+                if payload.document_ids:
+                    return {"success": False, "message": "La selección requiere el modo selected."}
+                chosen = {d["id"] for d in states if d["status"] != "completed"}
+            docs = [{"id": r.id, "name": r.name, "hash": r.sha256} for r in records if r.kind == "document" and r.id in chosen]
+            csv_files = [r for r in records if r.kind == "csv"]
+            if not docs:
+                return {"success": False, "message": "No hay entrevistas pendientes o seleccionadas para codificar."}
+            if not csv_files:
+                return {"success": False, "message": "No hay CSV cargado para codificar."}
+            csv_text = Path(csv_files[0].path).read_text(encoding="utf-8", errors="ignore")
 
         job_id = str(uuid.uuid4())
+        WORKFLOW_STATE["project_id"] = project_id
         WORKFLOW_STATE["job_id"] = job_id
         WORKFLOW_STATE["running"] = True
         WORKFLOW_STATE["status"] = "starting"
@@ -116,15 +153,30 @@ async def workflow_start(request: Request):
             "processing": 0,
             "pending": 0,
         }
+        try:
+            with Session.begin() as db:
+                db.get(Project, project_id).context = contexto_estudio
+                db.add(Execution(id=job_id, project_id=project_id, context=contexto_estudio,
+                                 snapshot=copy.deepcopy(WORKFLOW_STATE), inputs={"mode": payload.mode, "codebook": codebook, "documents": docs, "csv_text": csv_text, "csv_name": csv_files[0].name, "csv_hash": csv_files[0].sha256}))
+        except Exception:
+            WORKFLOW_STATE["running"] = False
+            WORKFLOW_STATE["status"] = "failed"
+            raise
     append_workflow_log("Solicitud de codificación recibida desde la interfaz.")
     cfg = inference.config
     append_workflow_log(f"Motor={cfg.mode}/{cfg.profile if cfg.mode == 'local' else 'openai'}; modelos={cfg.extraction_model}, {cfg.coding_model}, {cfg.review_model}; bloques simultáneos={cfg.local_concurrency if cfg.mode == 'local' else 'todos'}.")
 
-    threading.Thread(
-        target=run_workflow_job,
-        args=(job_id, contexto_estudio, inference),
-        daemon=True,
-    ).start()
+    try:
+        threading.Thread(
+            target=run_workflow_job,
+            args=(job_id, contexto_estudio, inference, project_id),
+            daemon=True,
+        ).start()
+    except Exception:
+        with WORKFLOW_LOCK:
+            WORKFLOW_STATE.update(running=False, status="failed", message="No se pudo iniciar la ejecución. Intenta nuevamente.", finished_at=time.strftime("%Y-%m-%d %H:%M:%S"))
+            persist_workflow_state()
+        return {"success": False, "message": WORKFLOW_STATE["message"]}
 
     return {
         "success": True,
@@ -134,5 +186,15 @@ async def workflow_start(request: Request):
 
 
 @router.get("/status")
-async def workflow_status():
-    return snapshot_workflow_state()
+async def workflow_status(project: str | None = None):
+    from app.api.routes.projects import require_project
+    from app.database import Session, Execution
+    from sqlalchemy import select
+    if project is None:
+        raise HTTPException(422, "Selecciona un proyecto.")
+    require_project(project)
+    with Session() as db:
+        job = db.scalar(select(Execution).where(Execution.project_id == project).order_by(Execution.created_at.desc()))
+        if job:
+            return {"success": True, **job.snapshot}
+    return {"success": True, "project_id": project, "job_id": None, "running": False, "status": "idle", "message": "Sin codificación activa", "files": [], "logs": [], "summary": {}, "inference": None}

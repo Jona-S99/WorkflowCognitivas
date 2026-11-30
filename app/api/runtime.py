@@ -1,5 +1,6 @@
 from app.inference import InferenceContext, InferenceError, public_error, test_inference
 from pathlib import Path
+import copy
 import threading
 import time
 
@@ -13,8 +14,9 @@ CSV_DIR = Path("app/docs/csv")
 MARKDOWN_DIR = Path("app/docs/markdown")
 ALLOWED_DOC_EXTENSIONS = {".doc", ".docx", ".pdf"}
 
-WORKFLOW_LOCK = threading.Lock()
+WORKFLOW_LOCK = threading.RLock()
 WORKFLOW_STATE = {
+    "project_id": None,
     "job_id": None,
     "running": False,
     "status": "idle",
@@ -93,6 +95,7 @@ def remove_stale_markdown_files() -> int:
 def snapshot_workflow_state() -> dict:
     with WORKFLOW_LOCK:
         return {
+            "project_id": WORKFLOW_STATE.get("project_id"),
             "success": True,
             "inference": WORKFLOW_STATE.get("inference"),
             "job_id": WORKFLOW_STATE["job_id"],
@@ -107,6 +110,18 @@ def snapshot_workflow_state() -> dict:
         }
 
 
+def persist_workflow_state():
+    from app.database import Session, Execution
+    with WORKFLOW_LOCK:
+        if not WORKFLOW_STATE.get("project_id"):
+            return
+        state = copy.deepcopy(WORKFLOW_STATE)
+    with Session.begin() as db:
+        job = db.get(Execution, state["job_id"])
+        if job:
+            job.snapshot = state
+
+
 def append_workflow_log(message: str, level: str = "info") -> None:
     timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
     entry = {"timestamp": timestamp, "level": level, "message": message}
@@ -116,6 +131,7 @@ def append_workflow_log(message: str, level: str = "info") -> None:
         WORKFLOW_STATE["logs"].append(entry)
         if len(WORKFLOW_STATE["logs"]) > 500:
             WORKFLOW_STATE["logs"] = WORKFLOW_STATE["logs"][-500:]
+        persist_workflow_state()
 
 
 def read_latest_csv_text() -> str:
@@ -146,13 +162,14 @@ def set_summary_from_files(file_items: list[dict]) -> dict:
     }
 
 
-def run_workflow_job(job_id: str, contexto_estudio: str, inference: InferenceContext) -> None:
+def run_workflow_job(job_id: str, contexto_estudio: str, inference: InferenceContext, project_id: str | None = None) -> None:
     try:
         check = test_inference(inference)
         if not check["success"]:
             failed = next(item for item in check["stages"] if not item["success"])
             raise InferenceError("Prueba previa fallida en " + failed["stage"] + ": " + failed["message"])
         from app.workflow.agentic_workflow import workflow_app
+        from app.codebook import default_catalog
 
         with WORKFLOW_LOCK:
             if WORKFLOW_STATE["job_id"] != job_id:
@@ -161,9 +178,20 @@ def run_workflow_job(job_id: str, contexto_estudio: str, inference: InferenceCon
             WORKFLOW_STATE["message"] = "Iniciando codificación por archivo..."
         append_workflow_log("Job iniciado. Preparando lectura de CSV y transcripciones.")
 
-        csv_text = read_latest_csv_text()
+        if project_id:
+            from app.database import Session, Execution, project_dirs
+            with Session() as db:
+                inputs = db.get(Execution, job_id).inputs
+            csv_text = inputs["csv_text"]
+            docs = inputs["documents"]
+            docs_dir, _, markdown_dir, output_dir = project_dirs(project_id)
+            output_dir = output_dir / job_id
+            output_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            csv_text = read_latest_csv_text()
         append_workflow_log("CSV leído correctamente.")
-        docs = list_files(DOCS_DIR, ALLOWED_DOC_EXTENSIONS)
+        if not project_id:
+            docs = list_files(DOCS_DIR, ALLOWED_DOC_EXTENSIONS)
         append_workflow_log(f"Se detectaron {len(docs)} transcripción(es) para procesar.")
 
         with WORKFLOW_LOCK:
@@ -171,7 +199,7 @@ def run_workflow_job(job_id: str, contexto_estudio: str, inference: InferenceCon
                 return
 
             WORKFLOW_STATE["files"] = [
-                {"name": doc["name"], "status": "pending", "error": None}
+                {"id": doc.get("id"), "name": doc["name"], "status": "pending", "error": None}
                 for doc in docs
             ]
             WORKFLOW_STATE["summary"] = set_summary_from_files(
@@ -192,7 +220,7 @@ def run_workflow_job(job_id: str, contexto_estudio: str, inference: InferenceCon
 
         for index, doc in enumerate(docs):
             doc_name = doc["name"]
-            doc_path = DOCS_DIR / doc_name
+            doc_path = (docs_dir if project_id else DOCS_DIR) / doc_name
 
             with WORKFLOW_LOCK:
                 if WORKFLOW_STATE["job_id"] != job_id:
@@ -205,8 +233,10 @@ def run_workflow_job(job_id: str, contexto_estudio: str, inference: InferenceCon
             append_workflow_log(f"Iniciando archivo: {doc_name}")
 
             try:
-                workflow_app.invoke(
+                result = workflow_app.invoke(
                     {
+                        **({"output_dir": str(output_dir), "markdown_dir": str(markdown_dir)} if project_id else {}),
+                        "codebook": inputs["codebook"]["catalog"] if project_id else default_catalog(),
                         "csv_text": csv_text,
                         "md_text": "",
                         "document_path": str(doc_path),
@@ -216,6 +246,18 @@ def run_workflow_job(job_id: str, contexto_estudio: str, inference: InferenceCon
                     },
                     context=inference,
                 )
+
+                if project_id:
+                    from app.database import Result, Document
+                    from sqlalchemy import select
+                    markdown = (result or {}).get("md_text", "")
+                    with Session.begin() as db:
+                        record = db.scalar(select(Document).where(Document.project_id == project_id, Document.name == doc_name))
+                        if record:
+                            record.markdown = markdown
+                        db.add(Result(execution_id=job_id, document_name=doc_name,
+                                      rows=(result or {}).get("revision_matriz", {}).get("rows", []),
+                                      markdown=markdown, export_path=str(output_dir / (doc_path.stem + ".xlsx"))))
 
                 with WORKFLOW_LOCK:
                     if WORKFLOW_STATE["job_id"] != job_id:
@@ -253,6 +295,7 @@ def run_workflow_job(job_id: str, contexto_estudio: str, inference: InferenceCon
                 f"Codificación finalizada: {summary['completed']} completados, {summary['errors']} con error."
             )
             WORKFLOW_STATE["finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            persist_workflow_state()
         append_workflow_log(
             f"Job finalizado. Completados={summary['completed']} Errores={summary['errors']}.",
             "success" if summary["errors"] == 0 else "warning",
@@ -266,4 +309,8 @@ def run_workflow_job(job_id: str, contexto_estudio: str, inference: InferenceCon
             WORKFLOW_STATE["status"] = "failed"
             WORKFLOW_STATE["message"] = f"Error al ejecutar workflow: {public_error(e)}"
             WORKFLOW_STATE["finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            persist_workflow_state()
         append_workflow_log(f"Error general del workflow: {public_error(e)}", "error")
+
+    finally:
+        persist_workflow_state()

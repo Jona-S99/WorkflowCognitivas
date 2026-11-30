@@ -14,7 +14,7 @@ from langchain_core.utils.function_calling import convert_to_openai_function
 from openai import APIConnectionError, APITimeoutError, APIStatusError
 from openinference.instrumentation import suppress_tracing
 from langsmith import tracing_context
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator, model_validator
 
 PROFILES = {
     "ollama": "http://localhost:11434/v1",
@@ -43,19 +43,19 @@ def normalize_url(value: str) -> str:
 
 class InferenceConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
-    mode: Literal["openai", "local"] = "openai"
-    profile: Literal["ollama", "llama.cpp", "omlx", "compatible"] = "ollama"
+    mode: Literal["openai", "local"] = "local"
+    profile: Literal["ollama", "llama.cpp", "omlx", "compatible"] = "omlx"
     base_url: str | None = None
-    extraction_model: str = "gpt-5-mini"
-    coding_model: str = "gpt-5"
-    review_model: str = "gpt-5"
+    extraction_model: str = ""
+    coding_model: str = ""
+    review_model: str = ""
     local_concurrency: int = Field(default=1, ge=1, le=256, strict=True)
     authentication: Literal["none", "api_key"] = "none"
 
     @field_validator("extraction_model", "coding_model", "review_model")
     @classmethod
     def model_name(cls, value):
-        if not value.strip() or len(value) > 200 or any(ord(c) < 32 for c in value):
+        if len(value) > 200 or any(ord(c) < 32 for c in value):
             raise ValueError("Nombre de modelo inválido.")
         return value.strip()
 
@@ -100,6 +100,10 @@ class InferenceError(Exception):
     """Only fixed, safe messages are exposed across the inference boundary."""
 
 
+class InferenceValidationError(InferenceError):
+    """A structured response can be corrected without retrying transport errors."""
+
+
 class InferenceContext:
     # Opaque runtime object: no dataclass/asdict, no serializable secret fields.
     __slots__ = ("config", "_credential")
@@ -133,6 +137,56 @@ def resolve_context(config: InferenceConfig, web_key: SecretStr | None, settings
     else:
         key = None
     return InferenceContext(config.model_copy(deep=True), key)
+
+
+def list_local_models(context: InferenceContext):
+    """Read the selected server's OpenAI-compatible catalog without loading models."""
+    if context.config.mode != "local":
+        raise InferenceError("Selecciona Local para consultar sus modelos.")
+    headers = {}
+    if context._credential:
+        headers["Authorization"] = "Bearer " + context._credential.get_secret_value()
+    try:
+        with httpx.Client(timeout=10, follow_redirects=False, trust_env=False) as client:
+            response = client.get(context.config.base_url + "/models", headers=headers)
+            response.raise_for_status()
+            body = response.json()
+        entries = body.get("data") if isinstance(body, dict) else None
+        if not isinstance(entries, list):
+            raise ValueError()
+        models = sorted({item["id"].strip() for item in entries
+                         if isinstance(item, dict) and isinstance(item.get("id"), str)
+                         and item["id"].strip() and len(item["id"]) <= 200
+                         and not any(ord(c) < 32 for c in item["id"])})
+        if context._credential:
+            secret = context._credential.get_secret_value()
+            models = [model for model in models if secret not in model]
+        return models
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code in (401, 403):
+            raise InferenceError("El servidor rechazó la credencial. Revisa la API key y actualiza los modelos.") from None
+        raise InferenceError("El servidor no permitió listar modelos. Revisa la URL y actualiza la lista.") from None
+    except (httpx.HTTPError, ValueError):
+        raise InferenceError("No se pudieron consultar los modelos. Comprueba que el servidor esté encendido y revisa la URL.") from None
+
+
+def check_connection(context: InferenceContext):
+    """Check authenticated HTTP access without running or loading a model."""
+    base_url = context.config.base_url if context.config.mode == "local" else "https://api.openai.com/v1"
+    headers = {}
+    if context._credential:
+        headers["Authorization"] = "Bearer " + context._credential.get_secret_value()
+    try:
+        with httpx.Client(timeout=10, follow_redirects=False, trust_env=False) as client:
+            response = client.get(base_url + "/models", headers=headers)
+            response.raise_for_status()
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code in (401, 403):
+            raise InferenceError("El servidor rechazó la credencial. Revisa la API key.") from None
+        raise InferenceError("El servidor respondió con un error. Revisa la URL y su estado.") from None
+    except httpx.HTTPError:
+        raise InferenceError("No se pudo conectar con el servidor. Revisa la URL y comprueba que esté encendido.") from None
+    return {"success": True, "message": "Conexión con el servidor verificada."}
 
 
 def public_error(error: Exception) -> str:
@@ -202,13 +256,17 @@ def generate_structured(stage: str, prompt: str, schema: type[BaseModel], contex
                 if result is None:
                     result = {"parsed": json.loads(raw.content)}
                 if result.get("parsing_error") or result.get("parsed") is None:
-                    raise InferenceError("Respuesta inválida o incompatible con el esquema requerido.")
+                    raise InferenceValidationError("Respuesta inválida o incompatible con el esquema requerido. Usa únicamente etiquetas exactas del libro; sondeos deben quedar vacíos.")
                 parsed = result["parsed"]
                 validated = schema.model_validate(parsed.model_dump() if isinstance(parsed, BaseModel) else parsed)
                 # An upstream server could echo a key even in a valid structured result.
                 if context._credential and key in validated.model_dump_json():
                     raise InferenceError("El motor devolvió contenido no publicable. Revisa su configuración.")
                 return validated
+        except InferenceValidationError:
+            raise
+        except (ValidationError, json.JSONDecodeError):
+            raise InferenceValidationError("Respuesta inválida: revisa el esquema, las etiquetas exactas del libro y el código vacío para sondeos.") from None
         except InferenceError as error:
             message, transient = str(error), False
         except Exception as error:

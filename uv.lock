@@ -3882,6 +3882,7 @@ dependencies = [
     { name = "polars" },
     { name = "python-dotenv" },
     { name = "python-multipart" },
+    { name = "sqlalchemy" },
     { name = "xlsxwriter" },
 ]
 
@@ -3897,6 +3898,7 @@ requires-dist = [
     { name = "polars", specifier = ">=1.39.3" },
     { name = "python-dotenv", specifier = ">=1.0.1" },
     { name = "python-multipart", specifier = ">=0.0.20" },
+    { name = "sqlalchemy", specifier = ">=2.0.48" },
     { name = "xlsxwriter", specifier = ">=3.2.0" },
 ]
 
