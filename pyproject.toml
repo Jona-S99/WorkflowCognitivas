@@ -14,4 +14,6 @@ dependencies = [
     "openinference-instrumentation-langchain>=0.1.61",
     "polars>=1.39.3",
     "python-multipart>=0.0.20",
+    "python-dotenv>=1.0.1",
+    "xlsxwriter>=3.2.0",
 ]

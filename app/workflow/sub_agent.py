@@ -7,13 +7,13 @@
 # ---------------------------------------------------------------------------
 # Librerias
 # ---------------------------------------------------------------------------
-from dotenv import load_dotenv
 from typing import TypedDict
-from langchain.chat_models import init_chat_model
+from langgraph.runtime import Runtime
+from app.inference import InferenceContext, generate_structured
 from langgraph.graph import StateGraph, START, END
 from app.workflow.pydantic_models import MatrizVaciadoRaw, RevisionCodificacion
 
-load_dotenv()
+
 
 # ---------------------------------------------------------------------------
 # Constantes del ciclo de codificacion
@@ -59,7 +59,7 @@ Responde correctamente: Comprensión cabal y respuesta fácil/rápida; sin obser
 
 # ---------------------------------------------------------------------------
 # Estado del subgrafo
-# La funcion `Send` crea una instancia aislada de este estado,
+# batch crea una instancia aislada de este estado,
 # pues paralaleliza la ejecucion del subgrafo para N bloques de preguntas
 # que tenga la lista obtenida del extractor del workflow prinipal.
 # ---------------------------------------------------------------------------
@@ -87,7 +87,7 @@ class BlockState(TypedDict):
 # ---------------------------------------------------------------------------
 # SUB-GRAFO: Ciclo de Mejora de Calidad
 # Este tiene que compilarse como un grafo independiente y se registra como otro
-# nodo mas en el grafo principal, pero con la función `Send` que se encarga de
+# nodo mas en el grafo principal; el coordinador batch se encarga de
 # pasarle cada bloque iterativamente
 # ---------------------------------------------------------------------------
 sub_graph = StateGraph(BlockState)
@@ -101,7 +101,7 @@ sub_graph = StateGraph(BlockState)
 # Nodo 1 — Codificación Cognitiva
 # Recibe el bloque y genera razonamiento + citas + código.
 # Incrementa 'intentos' siempre, para que el conditional edge tenga info correcta.
-def codificacion_cognitivas(state: BlockState) -> dict:
+def codificacion_cognitivas(state: BlockState, runtime: Runtime[InferenceContext]) -> dict:
     bloque = state["bloque"]
     intentos = state["intentos"]
 
@@ -161,14 +161,10 @@ def codificacion_cognitivas(state: BlockState) -> dict:
     </comentarios_revision>
     """
 
-    llm = init_chat_model("gpt-5", model_provider="openai")
-    llm_estructurado = llm.with_structured_output(
-        MatrizVaciadoRaw, method="function_calling", include_raw=True
-    )
-    resultado = llm_estructurado.invoke(prompt)
+    resultado = generate_structured("coding", prompt, MatrizVaciadoRaw, runtime.context)
 
     return {
-        "matriz_vaciado_raw": resultado["parsed"].model_dump(),
+        "matriz_vaciado_raw": resultado.model_dump(),
         "intentos": intentos + 1,
     }
 
@@ -177,7 +173,7 @@ def codificacion_cognitivas(state: BlockState) -> dict:
 # Recibe la matriz de vaciado sin procesar del nodo anterior, evalúa su calidad
 # asigna un score y comentarios, y si el score es menor al umbral, marca el
 # bloque para reintento (warning=True) o para pasar al siguiente bloque (warning=False)
-def revision_codificacion(state: BlockState) -> dict:
+def revision_codificacion(state: BlockState, runtime: Runtime[InferenceContext]) -> dict:
     matriz_vaciado_raw = state["matriz_vaciado_raw"]
     intentos = state["intentos"]
 
@@ -212,13 +208,7 @@ def revision_codificacion(state: BlockState) -> dict:
     </matriz_a_evaluar>
     """
 
-    llm = init_chat_model("gpt-5", model_provider="openai")
-    llm_estructurado = llm.with_structured_output(
-        RevisionCodificacion, method="function_calling", include_raw=True
-    )
-    resultado = llm_estructurado.invoke(prompt)
-    parsed = resultado["parsed"]
-    parsed_dict = parsed.model_dump() if hasattr(parsed, "model_dump") else parsed
+    parsed_dict = generate_structured("review", prompt, RevisionCodificacion, runtime.context).model_dump()
 
     return {
         "score": parsed_dict["score"],

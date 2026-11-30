@@ -2,7 +2,26 @@ import threading
 import time
 import uuid
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Request
+from starlette.concurrency import run_in_threadpool
+from pydantic import BaseModel, ConfigDict, SecretStr
+from app.inference import InferenceConfig, InferenceError, resolve_context, public_error, test_inference
+
+
+class StartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    contexto_estudio: str = ""
+    inference: InferenceConfig = InferenceConfig()
+    api_key: SecretStr | None = None
+
+
+async def parse_request(request):
+    try:
+        return StartRequest.model_validate(await request.json())
+    except Exception:
+        # Do not publish Pydantic input values: they may contain a web credential.
+        raise InferenceError("Configuración inválida. Revisa URL, modelos y bloques simultáneos (1–256).") from None
+
 
 from app.api.runtime import (
     ALLOWED_DOC_EXTENSIONS,
@@ -21,10 +40,29 @@ from app.api.runtime import (
 router = APIRouter(prefix="/workflow")
 
 
+@router.get("/inference-capabilities")
+async def inference_capabilities(request: Request):
+    return request.app.state.inference_settings.capabilities()
+
+
+@router.post("/test-inference")
+async def workflow_test_inference(request: Request):
+    try:
+        payload = await parse_request(request)
+        context = resolve_context(payload.inference, payload.api_key, request.app.state.inference_settings)
+        return await run_in_threadpool(test_inference, context)
+    except Exception as error:
+        return {"success": False, "message": public_error(error), "stages": []}
+
+
 @router.post("/start")
-async def workflow_start(payload: dict = Body(default=None)):
-    payload = payload or {}
-    contexto_estudio = str(payload.get("contexto_estudio", "")).strip()
+async def workflow_start(request: Request):
+    try:
+        payload = await parse_request(request)
+        inference = resolve_context(payload.inference, payload.api_key, request.app.state.inference_settings)
+    except Exception as error:
+        return {"success": False, "message": public_error(error)}
+    contexto_estudio = payload.contexto_estudio.strip()
 
     if not contexto_estudio:
         return {
@@ -69,6 +107,7 @@ async def workflow_start(payload: dict = Body(default=None)):
         WORKFLOW_STATE["finished_at"] = None
         WORKFLOW_STATE["files"] = []
         WORKFLOW_STATE["logs"] = []
+        WORKFLOW_STATE["inference"] = inference.config.model_dump()
         WORKFLOW_STATE["summary"] = {
             "total": 0,
             "processed": 0,
@@ -78,10 +117,12 @@ async def workflow_start(payload: dict = Body(default=None)):
             "pending": 0,
         }
     append_workflow_log("Solicitud de codificación recibida desde la interfaz.")
+    cfg = inference.config
+    append_workflow_log(f"Motor={cfg.mode}/{cfg.profile if cfg.mode == 'local' else 'openai'}; modelos={cfg.extraction_model}, {cfg.coding_model}, {cfg.review_model}; bloques simultáneos={cfg.local_concurrency if cfg.mode == 'local' else 'todos'}.")
 
     threading.Thread(
         target=run_workflow_job,
-        args=(job_id, contexto_estudio),
+        args=(job_id, contexto_estudio, inference),
         daemon=True,
     ).start()
 

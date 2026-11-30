@@ -1,3 +1,4 @@
+from app.inference import InferenceContext, InferenceError, public_error, test_inference
 from pathlib import Path
 import threading
 import time
@@ -30,6 +31,7 @@ WORKFLOW_STATE = {
     },
     "files": [],
     "logs": [],
+    "inference": None,
 }
 
 
@@ -92,6 +94,7 @@ def snapshot_workflow_state() -> dict:
     with WORKFLOW_LOCK:
         return {
             "success": True,
+            "inference": WORKFLOW_STATE.get("inference"),
             "job_id": WORKFLOW_STATE["job_id"],
             "running": WORKFLOW_STATE["running"],
             "status": WORKFLOW_STATE["status"],
@@ -143,8 +146,12 @@ def set_summary_from_files(file_items: list[dict]) -> dict:
     }
 
 
-def run_workflow_job(job_id: str, contexto_estudio: str) -> None:
+def run_workflow_job(job_id: str, contexto_estudio: str, inference: InferenceContext) -> None:
     try:
+        check = test_inference(inference)
+        if not check["success"]:
+            failed = next(item for item in check["stages"] if not item["success"])
+            raise InferenceError("Prueba previa fallida en " + failed["stage"] + ": " + failed["message"])
         from app.workflow.agentic_workflow import workflow_app
 
         with WORKFLOW_LOCK:
@@ -206,7 +213,8 @@ def run_workflow_job(job_id: str, contexto_estudio: str) -> None:
                         "contexto_estudio": contexto_estudio,
                         "matriz_vaciado_final": [],
                         "revision_matriz": {},
-                    }
+                    },
+                    context=inference,
                 )
 
                 with WORKFLOW_LOCK:
@@ -224,12 +232,12 @@ def run_workflow_job(job_id: str, contexto_estudio: str) -> None:
                     if WORKFLOW_STATE["job_id"] != job_id:
                         return
                     WORKFLOW_STATE["files"][index]["status"] = "error"
-                    WORKFLOW_STATE["files"][index]["error"] = str(workflow_error)
+                    WORKFLOW_STATE["files"][index]["error"] = public_error(workflow_error)
                     WORKFLOW_STATE["summary"] = set_summary_from_files(
                         WORKFLOW_STATE["files"]
                     )
                 append_workflow_log(
-                    f"Error en archivo {doc_name}: {str(workflow_error)}", "error"
+                    f"Error en archivo {doc_name}: {public_error(workflow_error)}", "error"
                 )
 
         with WORKFLOW_LOCK:
@@ -256,6 +264,6 @@ def run_workflow_job(job_id: str, contexto_estudio: str) -> None:
                 return
             WORKFLOW_STATE["running"] = False
             WORKFLOW_STATE["status"] = "failed"
-            WORKFLOW_STATE["message"] = f"Error al ejecutar workflow: {str(e)}"
+            WORKFLOW_STATE["message"] = f"Error al ejecutar workflow: {public_error(e)}"
             WORKFLOW_STATE["finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-        append_workflow_log(f"Error general del workflow: {str(e)}", "error")
+        append_workflow_log(f"Error general del workflow: {public_error(e)}", "error")

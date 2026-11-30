@@ -184,6 +184,33 @@
         </div>
       </div>
 
+      <div class="upload-card mt-4" id="inference-settings" aria-labelledby="inference-heading">
+        <div class="upload-header mb-3">
+          <div class="icon-box"><i class="bi bi-sliders" aria-hidden="true"></i></div>
+          <div><h2 id="inference-heading">Motor y modelos</h2><p>Estas preferencias se aplican al próximo trabajo. Las claves se mantienen solo mientras esta página esté abierta.</p></div>
+        </div>
+        <div class="row g-3">
+          <div class="col-md-6"><label for="inference-mode" class="form-label">Motor</label>
+            <select id="inference-mode" class="form-select"><option value="openai">OpenAI</option><option value="local">Local</option></select></div>
+          <div class="col-md-6" data-local><label for="inference-profile" class="form-label">Perfil del servidor</label>
+            <select id="inference-profile" class="form-select"><option value="ollama">Ollama</option><option value="llama.cpp">llama.cpp</option><option value="omlx">oMLX</option><option value="compatible">Compatible con OpenAI</option></select></div>
+          <div class="col-12" data-local><label for="inference-url" class="form-label">URL del servidor local</label>
+            <input id="inference-url" type="url" class="form-control" placeholder="http://localhost:11434/v1" spellcheck="false">
+            <p class="form-text">El servidor debe admitir Chat Completions con JSON Schema. Los motores y modelos se instalan por separado.</p></div>
+          <div class="col-md-4"><label for="inference-extraction" class="form-label">Modelo de extracción</label><input id="inference-extraction" class="form-control" maxlength="200" spellcheck="false"></div>
+          <div class="col-md-4"><label for="inference-coding" class="form-label">Modelo de codificación</label><input id="inference-coding" class="form-control" maxlength="200" spellcheck="false"></div>
+          <div class="col-md-4"><label for="inference-review" class="form-label">Modelo de revisión</label><input id="inference-review" class="form-control" maxlength="200" spellcheck="false"></div>
+          <div class="col-12"><button type="button" id="inference-same-model" class="btn btn-outline-secondary btn-sm">Usar modelo de extracción en las tres etapas</button></div>
+          <div class="col-md-6" data-local><label for="inference-concurrency" class="form-label">Bloques simultáneos</label><input id="inference-concurrency" type="number" min="1" max="256" step="1" value="1" class="form-control"><p class="form-text">El motor administra la memoria y el paralelismo efectivo.</p></div>
+          <div class="col-12" id="inference-parallel">Todos los bloques de cada entrevista. Las entrevistas se procesan una por una.</div>
+          <div class="col-md-6" id="inference-auth-field"><label for="inference-auth" class="form-label">Autenticación local</label><select id="inference-auth" class="form-select"><option value="none">Ninguna</option><option value="api_key">API key</option></select></div>
+          <div class="col-12" id="inference-managed" role="status" hidden>Credencial configurada en el servidor</div>
+          <div class="col-md-6" id="inference-key-field"><label for="inference-key" class="form-label">API key</label><input id="inference-key" type="password" class="form-control" autocomplete="off" spellcheck="false" aria-describedby="inference-key-hint"><p id="inference-key-hint" class="form-text">Se requiere nuevamente al recargar. Nunca se guarda en las preferencias.</p></div>
+          <div class="col-12"><button type="button" id="inference-test" class="btn btn-outline-primary">Probar conexión y modelos</button><p class="form-text">Envía contenido sintético a las tres etapas. En OpenAI consume uso de la API.</p></div>
+          <div class="col-12" id="inference-results" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+
       <div class="config-step-heading">
         <span>03</span>
         <div>
@@ -201,7 +228,7 @@
               </div>
               <div>
                 <h3>Estado del workflow</h3>
-                <p>Monitorea progreso, archivos procesados y eventos técnicos.</p>
+                <p>Monitorea progreso, archivos procesados y eventos técnicos.</p><p id="active-inference" class="form-text"></p>
               </div>
             </div>
 
@@ -250,6 +277,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
+  <script src="{{ url_for('static', path='js/inference.js') }}"></script>
   <script>
     let uploadedFiles = {
       document: [],
@@ -418,7 +446,7 @@
       const hasDocuments = uploadedFiles.document.length > 0;
       const hasCsv = !!uploadedFiles.csv;
       const hasContext = document.getElementById('study-context').value.trim().length > 0;
-      const canCode = hasDocuments && hasCsv && hasContext;
+      const canCode = hasDocuments && hasCsv && hasContext && window.inferenceUI?.ready();
 
       document.getElementById('btn-codificar').disabled = workflowRunning || !canCode;
       document.getElementById('context-validation-msg').style.color = hasContext ? 'var(--color-success)' : 'var(--color-muted)';
@@ -839,6 +867,9 @@
     }
 
     function renderWorkflowStatus(statusData) {
+      const active = statusData.inference;
+      document.getElementById('active-inference').textContent = active
+        ? `Configuración del trabajo: ${active.mode === 'local' ? active.profile : 'OpenAI'} · ${active.extraction_model} / ${active.coding_model} / ${active.review_model} · ${active.mode === 'local' ? active.local_concurrency + ' bloques simultáneos' : 'todos los bloques de cada entrevista'}` : '';
       const summary = statusData.summary || {};
       const total = Number(summary.total || 0);
       const processed = Number(summary.processed || 0);
@@ -900,7 +931,7 @@
         const response = await fetch('/workflow/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contexto_estudio: contextoEstudio })
+          body: JSON.stringify({ contexto_estudio: contextoEstudio, ...window.inferenceUI.payload() })
         });
         const result = await response.json();
 
@@ -922,6 +953,7 @@
     }
 
     async function initializeConfigPage() {
+      await window.inferenceUI.initialize();
       await loadUploadState();
       document.getElementById('study-context').addEventListener('input', checkCanCode);
       checkCanCode();
