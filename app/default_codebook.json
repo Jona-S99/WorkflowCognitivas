@@ -1,0 +1,137 @@
+[
+  {
+    "codigo": "Instrucciones inadecuadas",
+    "definicion": "Dificultades en entregar instrucciones correctas (falta instrucción o es errónea)",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Instrucciones complicadas o poco claras",
+    "definicion": "Dudas sobre qué leer o qué instrucción dar (ej. “considere” o fraseo para encuestadores)",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Dificultades en administración de la pregunta",
+    "definicion": "Problemas de administración en general (saltos, no mostrar todas las categorías, etc.)",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Pregunta vaga",
+    "definicion": "Ambigüedad o múltiples interpretaciones sobre qué incluir/excluir",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Conceptos complejos, técnicos o no definidos",
+    "definicion": "Conceptos muy técnicos/ambiguos o no definidos (p. ej., “teletrabajo”)",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Traslado de temas desde la pregunta anterior",
+    "definicion": "Comprensión depende de la pregunta previa (p. ej., “curso” como nivel educacional)",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Se necesita transición",
+    "definicion": "Falta de pregunta(s) de transición (filtros, encadenamientos)",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Orden de las preguntas",
+    "definicion": "El orden dificulta la comprensión (mejor por “miembro” que por “tipo”, etc.)",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Pregunta muy larga o fraseo complicado",
+    "definicion": "Sintaxis compleja, fallas gramaticales, o la persona solo retiene primera/última parte",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Suposición errónea",
+    "definicion": "La pregunta asume algo incorrecto sobre la persona/su contexto (p. ej., ignora informalidad)",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Preguntas múltiples",
+    "definicion": "El entrevistado entiende 2+ preguntas en una sola",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Temas trasladados de la pregunta anterior",
+    "definicion": "Se arrastra el periodo de referencia previo (p. ej., piensa en 2022 vs. “últimos 7 días”)",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Periodo vago o variante",
+    "definicion": "Periodos ambiguos (¿“última semana” = 7 días o lun-vie?, promedio vs. referencia exacta)",
+    "macrocategoria": "Comprensión y comunicación"
+  },
+  {
+    "codigo": "Estimación compleja de realizar",
+    "definicion": "Dificultad para estimar con certeza (p. ej., edad exacta de un miembro)",
+    "macrocategoria": "Estimación y juicio"
+  },
+  {
+    "codigo": "Potencialmente sensible o deseable socialmente",
+    "definicion": "Sensibilidad/vergüenza/privacidad/ilegalidad; posibles cambios por presión social",
+    "macrocategoria": "Estimación y juicio"
+  },
+  {
+    "codigo": "Escasez de información",
+    "definicion": "No se posee la información necesaria (p. ej., nivel educacional de un tercero)",
+    "macrocategoria": "Recuerdo"
+  },
+  {
+    "codigo": "Alto detalle requerido",
+    "definicion": "Exige esfuerzo de memoria o alto detalle (p. ej., número de curso de otro miembro)",
+    "macrocategoria": "Recuerdo"
+  },
+  {
+    "codigo": "Categorías complejas o no definidas",
+    "definicion": "Alternativas con conceptos complejos/indefinidos (p. ej., “espacio marítimo”)",
+    "macrocategoria": "Selección de la respuesta"
+  },
+  {
+    "codigo": "Categorías vagas",
+    "definicion": "Alternativas con conceptos vagos o de múltiple interpretación",
+    "macrocategoria": "Selección de la respuesta"
+  },
+  {
+    "codigo": "Orden de las categorías",
+    "definicion": "El orden impide identificar fácilmente la opción adecuada",
+    "macrocategoria": "Selección de la respuesta"
+  },
+  {
+    "codigo": "Utiliza categorías erróneas",
+    "definicion": "Unidades de respuesta siguen un objetivo distinto (confunde “espacio” con “tipo de labor”)",
+    "macrocategoria": "Selección de la respuesta"
+  },
+  {
+    "codigo": "Categorías de respuesta muy largas",
+    "definicion": "Listas extensas que afectan la atención/lectura (p. ej., dependencia en salud)",
+    "macrocategoria": "Selección de la respuesta"
+  },
+  {
+    "codigo": "Categorías superpuestas",
+    "definicion": "Alternativas que se traslapan",
+    "macrocategoria": "Selección de la respuesta"
+  },
+  {
+    "codigo": "Categorías múltiples",
+    "definicion": "Caso real calza en más de una alternativa “única”",
+    "macrocategoria": "Selección de la respuesta"
+  },
+  {
+    "codigo": "Categorías faltantes",
+    "definicion": "No existe una alternativa que represente la situación",
+    "macrocategoria": "Selección de la respuesta"
+  },
+  {
+    "codigo": "Otros problemas",
+    "definicion": "Problemas no cubiertos por los códigos anteriores",
+    "macrocategoria": "Otros"
+  },
+  {
+    "codigo": "Responde correctamente",
+    "definicion": "Comprensión cabal y respuesta fácil/rápida; sin observaciones",
+    "macrocategoria": "Otros"
+  }
+]

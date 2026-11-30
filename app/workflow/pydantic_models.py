@@ -185,6 +185,7 @@ class RevisionCodificacion(BaseModel):
     """
 
     score: float = Field(
+        ge=0, le=1,
         description="Puntuación numérica que refleja la calidad de la codificación"
     )
     revision: bool = Field(

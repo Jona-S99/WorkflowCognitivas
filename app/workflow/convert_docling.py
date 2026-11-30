@@ -62,7 +62,7 @@ def convertir_entrevistas():
         print(f"\nArchivo almacenado en: {ruta_destino}\n")
 
 
-def convertir_documento(documento_path: str) -> str:
+def convertir_documento(documento_path: str, markdown_dir: str | None = None) -> str:
     """Convierte un único documento a markdown, lo guarda en disco y devuelve su contenido."""
     converter = DocumentConverter()
     doc_path = Path(documento_path)
@@ -73,7 +73,8 @@ def convertir_documento(documento_path: str) -> str:
 
     result = docs_converted[0]
     nombre_base = Path(result.input.file).stem
-    ruta_destino = Path("app/docs/markdown") / f"{nombre_base}.md"
+    ruta_destino = Path(markdown_dir or "app/docs/markdown") / f"{nombre_base}.md"
+    ruta_destino.parent.mkdir(parents=True, exist_ok=True)
     contenido_md = result.document.export_to_markdown(
         compact_tables=True,
     )

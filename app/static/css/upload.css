@@ -865,3 +865,62 @@ body {
     padding: 1rem;
   }
 }
+
+/* Codebook preview remains contained at narrow widths and with long labels. */
+#codebook-settings { min-width: 0; }
+#codebook-settings fieldset { min-width: 0; }
+#codebook-settings .table-responsive { max-width: 100%; }
+#codebook-settings table { min-width: 640px; }
+#codebook-settings td { overflow-wrap: anywhere; max-width: 32rem; }
+#codebook-settings summary { cursor: pointer; }
+#codebook-message { overflow-wrap: anywhere; }
+
+/* Inference settings: grouped by task, with secondary controls disclosed on demand. */
+.inference-panel { padding: 0; overflow: hidden; box-shadow: none; }
+.inference-header { display: flex; align-items: center; justify-content: space-between; gap: 2rem; padding: 1.75rem 2rem; background: rgba(11, 122, 136, .045); }
+.inference-header h2 { margin: 0; font-size: 1.5rem; font-weight: 600; }
+.inference-header p { margin: .4rem 0 0; color: #59616b; }
+.inference-provider { width: 220px; flex-shrink: 0; }
+.inference-provider label { display: block; margin-bottom: .4rem; font-size: .8rem; font-weight: 600; color: #59616b; }
+.inference-section { padding: 1.5rem 2rem; border-top: 1px solid var(--config-line); }
+.inference-section h3 { margin: 0 0 1rem; font-size: 1rem; font-weight: 600; }
+.inference-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+.inference-section-heading h3 { margin: 0; }
+.inference-model-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; }
+.inference-model .form-label { font-size: .92rem; margin-bottom: .25rem; }
+.inference-model p { margin: 0 0 .8rem; font-size: .82rem; line-height: 1.5; color: #59616b; }
+.inference-panel .form-label { font-weight: 500; }
+.inference-panel .form-control, .inference-panel .form-select { min-height: 44px; border-color: #c6cbc9; border-radius: 6px; background-color: #fffefa; color: var(--config-ink); }
+.inference-panel .form-control::placeholder { color: #677079; }
+.inference-panel .form-control:focus, .inference-panel .form-select:focus { border-color: var(--config-teal); box-shadow: none; outline: 2px solid var(--config-teal); outline-offset: 2px; }
+.inference-panel :is(button, summary):focus-visible { outline: 2px solid var(--config-teal); outline-offset: 3px; }
+.inference-panel ::selection { background: #c8e6e6; color: #17202f; }
+.inference-panel input { caret-color: var(--config-teal); }
+.inference-connection-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 1.25rem; }
+.inference-access .inference-connection-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.inference-panel .form-text { color: #59616b; font-size: .82rem; line-height: 1.55; margin-bottom: 0; max-width: 72ch; }
+.inference-managed { display: flex; align-items: center; gap: .6rem; color: #276646; font-size: .9rem; }
+.inference-managed[hidden], .inference-panel [hidden] { display: none !important; }
+.inference-advanced { padding: 0 2rem; border-top: 1px solid var(--config-line); }
+.inference-advanced summary { padding: 1rem 0; cursor: pointer; font-size: .9rem; font-weight: 500; color: #47525d; }
+.inference-advanced-content { padding: .25rem 0 1.25rem; }
+.inference-advanced-content .form-control { max-width: 130px; font-variant-numeric: tabular-nums; }
+.inference-advanced-content p { margin: 0; color: #59616b; font-size: .88rem; max-width: 72ch; }
+.inference-footer { display: flex; align-items: center; gap: 1.25rem; border-top: 1px solid var(--config-line); padding: 1.25rem 2rem; }
+.inference-footer .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px; font-size: .9rem; font-weight: 500; flex-shrink: 0; }
+.inference-footer p { margin: 0; color: #59616b; font-size: .8rem; line-height: 1.55; }
+.inference-results:empty { display: none; }
+.inference-results { padding: 1.25rem 2rem; border-top: 1px solid var(--config-line); background: rgba(11, 122, 136, .04); font-size: .9rem; overflow-wrap: anywhere; }
+.inference-results p:last-child { margin-bottom: 0; }
+@media (max-width: 767px) {
+  .inference-header { align-items: flex-start; flex-direction: column; gap: 1.25rem; }
+  .inference-provider { width: 100%; }
+  .inference-model-grid, .inference-connection-grid, .inference-access .inference-connection-grid { grid-template-columns: 1fr; gap: 1.25rem; }
+  .inference-section-heading { align-items: flex-start; flex-direction: column; gap: .5rem; }
+  .inference-header, .inference-section, .inference-footer, .inference-results { padding: 1.25rem; }
+  .inference-advanced { padding: 0 1.25rem; }
+  .inference-footer { align-items: stretch; flex-direction: column; gap: .75rem; }
+}
+
+.inference-section .inference-connection-test { padding: 1.25rem 0 0; margin-top: 1.25rem; }
+.inference-section .inference-results { margin-top: 1.25rem; padding: 1rem; }

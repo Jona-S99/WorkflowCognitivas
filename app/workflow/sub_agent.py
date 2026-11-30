@@ -7,13 +7,14 @@
 # ---------------------------------------------------------------------------
 # Librerias
 # ---------------------------------------------------------------------------
-from dotenv import load_dotenv
 from typing import TypedDict
-from langchain.chat_models import init_chat_model
+from langgraph.runtime import Runtime
+from app.inference import InferenceContext, InferenceError, InferenceValidationError, generate_structured
+from app.codebook import prompt_book, coding_schema, validate_rows
 from langgraph.graph import StateGraph, START, END
 from app.workflow.pydantic_models import MatrizVaciadoRaw, RevisionCodificacion
 
-load_dotenv()
+
 
 # ---------------------------------------------------------------------------
 # Constantes del ciclo de codificacion
@@ -25,45 +26,14 @@ UMBRAL_SCORE = 0.75
 ## Reintentos máximos antes de pasar con warning
 MAX_INTENTOS = 2
 
-## Libro de codigos para la codificaion
-LIBRO_CODIGOS = """
-Instrucciones inadecuadas: Dificultades en entregar instrucciones correctas (falta instrucción o es errónea)  
-Instrucciones complicadas o poco claras: Dudas sobre qué leer o qué instrucción dar (ej. “considere” o fraseo para encuestadores)  
-Dificultades en administración de la pregunta: Problemas de administración en general (saltos, no mostrar todas las categorías, etc.)  
-Pregunta vaga: Ambigüedad o múltiples interpretaciones sobre qué incluir/excluir  
-Conceptos complejos, técnicos o no definidos: Conceptos muy técnicos/ambiguos o no definidos (p. ej., “teletrabajo”)  
-Traslado de temas desde la pregunta anterior: Comprensión depende de la pregunta previa (p. ej., “curso” como nivel educacional)  
-Se necesita transición: Falta de pregunta(s) de transición (filtros, encadenamientos)  
-Orden de las preguntas: El orden dificulta la comprensión (mejor por “miembro” que por “tipo”, etc.)  
-Pregunta muy larga o fraseo complicado: Sintaxis compleja, fallas gramaticales, o la persona solo retiene primera/última parte  
-Suposición errónea: La pregunta asume algo incorrecto sobre la persona/su contexto (p. ej., ignora informalidad)  
-Preguntas múltiples: El entrevistado entiende 2+ preguntas en una sola  
-Temas trasladados de la pregunta anterior: Se arrastra el periodo de referencia previo (p. ej., piensa en 2022 vs. “últimos 7 días”)  
-Periodo vago o variante: Periodos ambiguos (¿“última semana” = 7 días o lun-vie?, promedio vs. referencia exacta)
-Estimación compleja de realizar: Dificultad para estimar con certeza (p. ej., edad exacta de un miembro)  
-Potencialmente sensible o deseable socialmente: Sensibilidad/vergüenza/privacidad/ilegalidad; posibles cambios por presión social
-Escasez de información: No se posee la información necesaria (p. ej., nivel educacional de un tercero)  
-Alto detalle requerido: Exige esfuerzo de memoria o alto detalle (p. ej., número de curso de otro miembro)
-Categorías complejas o no definidas: Alternativas con conceptos complejos/indefinidos (p. ej., “espacio marítimo”)  
-Categorías vagas: Alternativas con conceptos vagos o de múltiple interpretación  
-Orden de las categorías: El orden impide identificar fácilmente la opción adecuada  
-Utiliza categorías erróneas: Unidades de respuesta siguen un objetivo distinto (confunde “espacio” con “tipo de labor”)  
-Categorías de respuesta muy largas: Listas extensas que afectan la atención/lectura (p. ej., dependencia en salud)  
-Categorías superpuestas: Alternativas que se traslapan  
-Categorías múltiples: Caso real calza en más de una alternativa “única”  
-Categorías faltantes: No existe una alternativa que represente la situación
-Otros problemas: Problemas no cubiertos por los códigos anteriores  
-Responde correctamente: Comprensión cabal y respuesta fácil/rápida; sin observaciones
-"""
-
-
 # ---------------------------------------------------------------------------
 # Estado del subgrafo
-# La funcion `Send` crea una instancia aislada de este estado,
+# batch crea una instancia aislada de este estado,
 # pues paralaleliza la ejecucion del subgrafo para N bloques de preguntas
 # que tenga la lista obtenida del extractor del workflow prinipal.
 # ---------------------------------------------------------------------------
 class BlockState(TypedDict):
+    codebook: list[dict]
     # bloque es el diccionario que itera desde la lista extraida
     bloque: dict
     # contexto global del estudio definido por el usuario
@@ -87,7 +57,7 @@ class BlockState(TypedDict):
 # ---------------------------------------------------------------------------
 # SUB-GRAFO: Ciclo de Mejora de Calidad
 # Este tiene que compilarse como un grafo independiente y se registra como otro
-# nodo mas en el grafo principal, pero con la función `Send` que se encarga de
+# nodo mas en el grafo principal; el coordinador batch se encarga de
 # pasarle cada bloque iterativamente
 # ---------------------------------------------------------------------------
 sub_graph = StateGraph(BlockState)
@@ -101,7 +71,7 @@ sub_graph = StateGraph(BlockState)
 # Nodo 1 — Codificación Cognitiva
 # Recibe el bloque y genera razonamiento + citas + código.
 # Incrementa 'intentos' siempre, para que el conditional edge tenga info correcta.
-def codificacion_cognitivas(state: BlockState) -> dict:
+def codificacion_cognitivas(state: BlockState, runtime: Runtime[InferenceContext]) -> dict:
     bloque = state["bloque"]
     intentos = state["intentos"]
 
@@ -149,7 +119,7 @@ def codificacion_cognitivas(state: BlockState) -> dict:
     </contexto_estudio>
 
     <libro_codigos>
-    {LIBRO_CODIGOS}
+    {prompt_book(state["codebook"])}
     </libro_codigos>
 
     <bloque_a_codificar>
@@ -161,14 +131,22 @@ def codificacion_cognitivas(state: BlockState) -> dict:
     </comentarios_revision>
     """
 
-    llm = init_chat_model("gpt-5", model_provider="openai")
-    llm_estructurado = llm.with_structured_output(
-        MatrizVaciadoRaw, method="function_calling", include_raw=True
-    )
-    resultado = llm_estructurado.invoke(prompt)
+    schema = coding_schema(state["codebook"])
+    for correction in range(3):
+        try:
+            resultado = generate_structured("coding", prompt, schema, runtime.context)
+            # Validate again even when the provider or a test bypasses schema parsing.
+            resultado = schema.model_validate(resultado.model_dump())
+            validate_rows(resultado.model_dump()["filas"], state["codebook"], bloque)
+            break
+        except (ValueError, InferenceValidationError) as error:
+            if correction == 2:
+                raise InferenceError("El bloque no cumple el libro de códigos tras dos correcciones: " + str(error)) from None
+            prompt += "\nCorrige la respuesta anterior. Error de validación: " + str(error)
+
 
     return {
-        "matriz_vaciado_raw": resultado["parsed"].model_dump(),
+        "matriz_vaciado_raw": resultado.model_dump(),
         "intentos": intentos + 1,
     }
 
@@ -177,7 +155,7 @@ def codificacion_cognitivas(state: BlockState) -> dict:
 # Recibe la matriz de vaciado sin procesar del nodo anterior, evalúa su calidad
 # asigna un score y comentarios, y si el score es menor al umbral, marca el
 # bloque para reintento (warning=True) o para pasar al siguiente bloque (warning=False)
-def revision_codificacion(state: BlockState) -> dict:
+def revision_codificacion(state: BlockState, runtime: Runtime[InferenceContext]) -> dict:
     matriz_vaciado_raw = state["matriz_vaciado_raw"]
     intentos = state["intentos"]
 
@@ -204,7 +182,7 @@ def revision_codificacion(state: BlockState) -> dict:
     </numero_intentos>
 
     <libro_codigos>
-    {LIBRO_CODIGOS}
+    {prompt_book(state["codebook"])}
     </libro_codigos>
 
     <matriz_a_evaluar>
@@ -212,13 +190,7 @@ def revision_codificacion(state: BlockState) -> dict:
     </matriz_a_evaluar>
     """
 
-    llm = init_chat_model("gpt-5", model_provider="openai")
-    llm_estructurado = llm.with_structured_output(
-        RevisionCodificacion, method="function_calling", include_raw=True
-    )
-    resultado = llm_estructurado.invoke(prompt)
-    parsed = resultado["parsed"]
-    parsed_dict = parsed.model_dump() if hasattr(parsed, "model_dump") else parsed
+    parsed_dict = generate_structured("review", prompt, RevisionCodificacion, runtime.context).model_dump()
 
     return {
         "score": parsed_dict["score"],

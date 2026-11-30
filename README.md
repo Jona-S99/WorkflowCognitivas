@@ -10,7 +10,7 @@ Este proyecto expone una app con FastAPI y una interfaz HTML/Jinja para:
 - subir una pauta en `.csv`
 - convertir los documentos a Markdown
 - ejecutar un grafo de trabajo con LangGraph
-- codificar preguntas evaluadas y sondeos con ayuda de modelos de OpenAI
+- codificar preguntas evaluadas y sondeos con OpenAI o motores locales compatibles con OpenAI
 - revisar la calidad de la codificación y consolidar una matriz final
 - consultar el estado del proceso desde la interfaz o por API
 
@@ -22,7 +22,8 @@ La lógica principal vive en `app/workflow/` y el frontend en `app/templates/` y
 
 - Python 3.13
 - `uv`
-- una clave de OpenAI disponible en el entorno, por ejemplo en un archivo `.env`
+- una API key de OpenAI, o un servidor local con Chat Completions y JSON Schema
+- los motores locales y sus modelos se instalan y ejecutan por separado
 
 ### Instalación recomendada con `uv`
 
@@ -39,7 +40,7 @@ uv run uvicorn app.main:app --reload
 Luego abre:
 
 - `http://127.0.0.1:8000/` para la página principal
-- `http://127.0.0.1:8000/config` para la pantalla de configuración y carga
+- `http://127.0.0.1:8000/projects` para crear o abrir un proyecto y acceder a su configuración
 
 ### Observabilidad opcional
 
@@ -49,7 +50,7 @@ Si quieres ver trazas con Phoenix, puedes levantarlo con:
 bash observabilidad/start_phoenix.sh
 ```
 
-La app intenta enviar trazas a `http://localhost:6006/v1/traces` cuando Phoenix está disponible.
+Activa `PHOENIX_ENABLED=true` en el entorno o `.env` y reinicia FastAPI para enviar trazas a `http://localhost:6006/v1/traces`. La inicialización ocurre una vez al arrancar. Las trazas del grafo conservan la relación entre bloques; las llamadas internas al modelo se excluyen de las trazas para evitar publicar credenciales o cuerpos de error del proveedor.
 
 ## Estructura general del proyecto
 
@@ -64,55 +65,154 @@ pyproject.toml             # Dependencias y metadatos del proyecto
 uv.lock                    # Lockfile de dependencias
 ```
 
-Dentro de la ejecución, el proyecto usa estas carpetas de trabajo:
+## Persistencia y proyectos
+
+La aplicación usa SQLite con SQLAlchemy y migraciones Alembic. La base de datos se crea y actualiza al iniciar FastAPI, sin levantar un servidor de base de datos adicional.
 
 ```text
-app/docs/transcripciones   # documentos cargados por el usuario
-app/docs/csv               # pauta CSV
-app/docs/markdown          # conversiones a Markdown
+data/
+  workflow.sqlite3                    # proyectos, documentos, ejecuciones y resultados
+  projects/<id>/transcripciones/       # documentos originales
+  projects/<id>/csv/                   # pautas cargadas
+  projects/<id>/markdown/              # conversiones derivadas
+  projects/<id>/resultados/<job_id>/    # matrices XLSX de cada ejecución
 ```
+
+En `/projects` puedes crear y abrir estudios. Cada proyecto conserva su nombre, descripción, contexto e insumos. El contexto se guarda automáticamente; si falla, aparece un mensaje con la opción de reintentar. El historial permite consultar el estado de ejecuciones anteriores y descargar sus matrices. La configuración capturada en una ejecución, sus logs, los resultados estructurados y el Markdown se conservan en SQLite. Las preferencias del próximo trabajo siguen en el navegador y las credenciales permanecen en memoria.
+
+Las transcripciones se organizan en **Pendientes** y **Codificadas**, con búsqueda por nombre y páginas de 20 entrevistas. «Codificar pendientes» procesa únicamente entrevistas nuevas, fallidas o interrumpidas; las completadas permanecen disponibles con su último resultado válido. En Codificadas puedes seleccionar entrevistas para volver a codificarlas con los insumos actuales. La selección persiste al buscar o cambiar de página y se limpia al cambiar de pestaña o iniciar el trabajo. Si una recodificación falla, la entrevista vuelve a Pendientes y conserva el resultado válido anterior. Cambiar la pauta, el contexto o el libro de códigos no recodifica automáticamente las entrevistas.
+
+`POST /workflow/start` acepta `mode: "pending"` (predeterminado) o `mode: "selected"` con `document_ids`. El servidor resuelve las pendientes y valida toda la selección antes de crear la ejecución. `GET /upload/state` incluye estados, contadores y enlaces al último resultado. Los proyectos anteriores se clasifican a partir de sus ejecuciones y resultados existentes, sin migración adicional.
+
+Cada ejecución captura el contexto, la pauta y los nombres y hashes de las entrevistas utilizadas. Los archivos y resultados quedan separados por proyecto y las exportaciones por ejecución. Eliminar un insumo lo retira de la selección activa y conserva su archivo físico para el historial. Eliminar un proyecto borra definitivamente su registro, documentos, contexto, ejecuciones, logs y resultados de SQLite, además de su carpeta completa de archivos (incluidos insumos retirados y matrices anteriores). La interfaz pide confirmar esta acción irreversible. Las copias de respaldo y los originales externos conservados durante la importación no se eliminan. El duplicado por SHA-256 se verifica dentro de cada proyecto y tipo de archivo.
+
+Al arrancar por primera vez, los documentos de `app/docs/transcripciones`, las pautas de `app/docs/csv` y el contenido Markdown existente se importan a un «Proyecto importado», conservando los originales. Las matrices previas en `matriz_vaciado/` permanecen allí; no se les inventa una ejecución histórica. Los proyectos del antiguo prototipo en `sessionStorage` no tenían archivos asociados y no se importan automáticamente.
+
+La ejecución sigue en un hilo del proceso: cerrar la pestaña no detiene el trabajo. Si se cierra el servidor, al arrancar nuevamente las ejecuciones activas quedan como `interrupted` y mantienen los resultados ya guardados. Puedes iniciar otra codificación; esta implementación no reanuda un nodo de LangGraph desde un checkpoint.
+
+Usa una sola instancia de Uvicorn, con un solo worker. El coordinador admite una ejecución activa a la vez y bloquea cambios de insumos o eliminación del proyecto que se está procesando. La base tiene claves foráneas activadas, modo WAL y espera de bloqueo de 30 segundos.
+
+Para elegir otra carpeta, define `WORKFLOW_DATA_DIR` **en el entorno del proceso**, antes de iniciar la app:
+
+```bash
+WORKFLOW_DATA_DIR=/ruta/datos uv run uvicorn app.main:app --reload
+```
+
+Los registros contienen rutas absolutas a los archivos: restaura las copias en la misma ubicación. Para respaldar todo el trabajo, detén la aplicación y copia la carpeta de datos completa, incluyendo los archivos binarios. `data/` está excluida de Git.
+
+Al iniciar, la aplicación crea automáticamente las tablas de una base nueva a partir de los modelos de `app/database.py`. No se requieren archivos de migraciones. Esta inicialización crea tablas faltantes; no actualiza la estructura de tablas existentes.
 
 ## Flujo general del grafo
 
 ```mermaid
 flowchart TD
-    A[Usuario carga documentos y CSV] --> B[FastAPI recibe los archivos]
-    B --> C[Convierte transcripciones a Markdown]
-    C --> D[Extrae bloques de preguntas desde Markdown + CSV]
-    D --> E[fanout_a_subagente]
-    E --> F1[Send bloque 1]
-    E --> F2[Send bloque 2]
-    E --> F3[Send bloque N]
-
-    subgraph S[Subgrafo de codificación por bloque]
-        F1 --> G1[Codificación cognitiva]
-        G1 --> H1[Revisión de codificación]
-        H1 --> I1{Score >= umbral?}
-        I1 -- No, reintento --> G1
-        I1 -- Sí o máximo intentos --> J1[matriz_final]
-
-        F2 --> G2[Codificación cognitiva]
-        G2 --> H2[Revisión de codificación]
-        H2 --> I2{Score >= umbral?}
-        I2 -- No, reintento --> G2
-        I2 -- Sí o máximo intentos --> J2[matriz_final]
-
-        F3 --> G3[Codificación cognitiva]
-        G3 --> H3[Revisión de codificación]
-        H3 --> I3{Score >= umbral?}
-        I3 -- No, reintento --> G3
-        I3 -- Sí o máximo intentos --> J3[matriz_final]
-    end
-
-    J1 --> K[Reducer principal]
-    J2 --> K
-    J3 --> K
-    K --> L[Respuesta final y estado de la ejecución]
+    A[Configuración y credencial por ejecución] --> B[Prueba sintética de las tres etapas]
+    B --> C[Convertir una entrevista a Markdown]
+    C --> D[Extraer bloques desde Markdown y CSV]
+    D --> E[Coordinador batch: concurrencia efectiva]
+    E --> F[Codificar cada bloque]
+    F --> G[Revisar bloque]
+    G --> H{Reintentar?}
+    H -- Sí, hasta dos reintentos --> F
+    H -- No --> I[Reunir bloques en orden una sola vez]
+    I --> J[Consolidar y exportar XLSX]
+    J --> K[Siguiente entrevista]
+    K --> C
 ```
+
+## Motores, modelos y credenciales
+
+Copia `.env.example` a `.env` y configura solo lo que necesites. FastAPI lee la configuración al arrancar: las variables del proceso tienen prioridad sobre `.env`, incluso cuando están vacías. Los valores vacíos se consideran ausentes. Reinicia la aplicación al cambiar estas variables; no se escriben claves desde la web.
+
+| Variable | Uso |
+| --- | --- |
+| `OPENAI_API_KEY` | Exclusivamente OpenAI. Si falta, se solicita en la pantalla. |
+| `LOCAL_LLM_BASE_URL` | URL base administrada, incluyendo `/v1`. |
+| `LOCAL_LLM_API_KEY` | Credencial local, enviada únicamente a la URL administrada exacta. Requiere `LOCAL_LLM_BASE_URL`. |
+| `PHOENIX_ENABLED` | `true` para activar observabilidad; desactivada inicialmente. |
+
+En `/config` elige OpenAI o local, perfil y modelos de extracción, codificación y revisión. OpenAI conserva inicialmente `gpt-5-mini`, `gpt-5` y `gpt-5`. El botón «Usar modelo de extracción en las tres etapas» permite compartir un modelo. Para local debes indicar los nombres exactos de modelos disponibles en tu servidor.
+
+| Perfil local | URL inicial editable |
+| --- | --- |
+| Ollama | `http://localhost:11434/v1` |
+| llama.cpp | `http://localhost:8080/v1` |
+| oMLX | `http://localhost:8000/v1` |
+| Compatible con OpenAI | `http://localhost:8080/v1` |
+
+Las URLs son valores iniciales; el puerto depende de cómo hayas iniciado el motor. Se exige Chat Completions con `response_format.type=json_schema`, esquema estricto y respuestas válidas para los tres modelos Pydantic. La aplicación no descarga modelos ni administra sus procesos. No hay cambio automático a OpenAI cuando falla un motor local.
+
+Si existe una clave del servidor aplicable, la pantalla muestra «Credencial configurada en el servidor» y oculta el campo. Esto no garantiza que la clave sea válida. Si no hay una credencial del servidor aplicable, la pantalla solicita directamente una API key tanto para OpenAI como para local, sin selector de autenticación. La credencial administrada no se reutiliza en otros destinos. Sin autenticación no se envía encabezado Authorization. No se admiten credenciales incrustadas, parámetros ni fragmentos en URLs y no se siguen redirecciones del servidor de inferencia.
+
+Las claves introducidas en la web permanecen en memoria, separadas por proveedor y URL, mientras la página está abierta. Pueden reutilizarse en varios trabajos, pero al recargar deben ingresarse de nuevo. Nunca se guardan en `.env`, variables del proceso, `localStorage` o `sessionStorage`, ni se devuelven en el estado del trabajo. Las preferencias sin secretos sí se guardan en `localStorage` con versión y recuperación ante datos inválidos. El estado muestra por separado la configuración capturada al iniciar el trabajo; editar preferencias no modifica el trabajo activo.
+
+«Probar conexión y modelos» envía únicamente contenido sintético y muestra un resultado por etapa. Esta misma prueba se ejecuta al arrancar cada trabajo, antes de leer o convertir documentos. En OpenAI consume uso de la API. Si falla, no se procesan las entrevistas.
+
+### Concurrencia y errores
+
+- Las entrevistas se procesan una por una.
+- En local, «Bloques simultáneos» comienza en 1 y admite de 1 a 256. Cada tarea completa codificación, revisión y sus reintentos antes de liberar su lugar.
+- En OpenAI, el límite equivale al número de bloques extraídos de la entrevista, sujeto a los límites del servicio.
+- El coordinador utiliza `batch`, conserva el orden de entrada y reúne resultados una sola vez. Si un bloque falla, espera a que terminen las tareas lanzadas, marca la entrevista con error y continúa con la siguiente.
+- Este límite controla las solicitudes de la aplicación. El motor administra memoria, carga de modelos y paralelismo efectivo.
+- Local usa un timeout de 600 segundos por solicitud y hasta dos reintentos para conexión, timeout, límites y errores transitorios. Estos reintentos son independientes de los dos reintentos de revisión cognitiva.
+- Se distinguen errores de autenticación, conexión, incompatibilidad de esquema y truncamiento sin publicar cuerpos de error del proveedor.
+- Las matrices se exportan a `data/projects/<id>/resultados/<job_id>/<entrevista>.xlsx`.
+
+### API
+
+`GET /workflow/inference-capabilities` informa disponibilidad de credenciales, URL local administrada y perfiles; nunca devuelve claves.
+
+`POST /workflow/local-models` consulta el catálogo `/models` del servidor local seleccionado y devuelve sus identificadores. La configuración muestra estos modelos en listas por etapa, consulta al cambiar de servidor y permite actualizar la lista. El servidor debe estar encendido; la disponibilidad y la compatibilidad de cada modelo dependen del motor.
+
+`POST /workflow/test-inference` acepta las mismas opciones de inferencia que `/workflow/start` y devuelve `success` y resultados por etapa (`extraction`, `coding`, `review`).
+
+Ejemplo de `POST /workflow/start` local sin autenticación:
+
+```json
+{
+  "project_id": "ID-del-proyecto",
+  "contexto_estudio": "Objetivo, población y criterios de análisis",
+  "inference": {
+    "mode": "local",
+    "profile": "omlx",
+    "base_url": "http://localhost:8000/v1",
+    "extraction_model": "nombre-del-modelo-instalado",
+    "coding_model": "nombre-del-modelo-instalado",
+    "review_model": "nombre-del-modelo-instalado",
+    "local_concurrency": 1,
+    "authentication": "none"
+  }
+}
+```
+
+Para claves web, agrega `api_key` al cuerpo, fuera de `inference`. Se ignora si hay una credencial del servidor aplicable o si local usa autenticación «Ninguna». No incluyas claves en URLs. Las solicitudes de inicio deben incluir `project_id`. Si omites `inference`, se usan OpenAI y los modelos iniciales. `GET /workflow/status?project=<id>` devuelve el último estado persistido del proyecto, con su configuración de inferencia sin secretos. Los endpoints `/upload/*` requieren `?project=<id>`; cada proyecto tiene sus propias transcripciones y pauta.
+
+`GET/POST /api/projects` lista y crea proyectos; `GET/PATCH/DELETE /api/projects/<id>` permite consultarlos, guardar el contexto y eliminarlos definitivamente. `GET /api/projects/<id>/executions` devuelve el historial y `GET /api/projects/<id>/executions/<job_id>/results` devuelve las filas, el Markdown y los enlaces de descarga de las matrices.
+
+### Acceso desde Docker
+
+`localhost` dentro de un contenedor identifica al contenedor, no a tu equipo. Para un motor en el host, Docker Desktop suele permitir `http://host.docker.internal:11434/v1`; en Linux configura el acceso al host (por ejemplo, `host.docker.internal:host-gateway`) o usa el nombre del servicio si el motor comparte una red Docker. Configura tanto la URL administrada como la seleccionada en la pantalla para que coincidan cuando quieras usar la clave local del servidor.
+
+Esta entrega no construye el despliegue Docker, autenticación de usuarios, fragmentación automática de entrevistas largas ni mezclas local/nube por etapa. Un despliegue compartido debe usar HTTPS y el control de acceso del entorno del equipo.
+
+## Verificación
+
+```bash
+uv run python -m unittest discover -s tests -v
+node --test tests/test_inference_ui.cjs
+node --check app/static/js/inference.js
+```
+
+Las pruebas de persistencia usan SQLite y archivos temporales reales, sin modificar los proyectos del usuario. Cubren migraciones, recuperación tras reinicio, aislamiento entre proyectos, sustitución de pautas, descarga de resultados y exclusión de claves de la base de datos.
+
+La suite de inferencia usa clientes simulados y el contrato HTTP real de LangChain sin acceder a proveedores. Cubre configuración, secretos por destino y solicitud, esquemas y modelos, errores, reintentos, concurrencia con 20 y 40 bloques, orden, consolidación, XLSX, trazas y comportamiento de preferencias. Las pruebas de interfaz ejecutan el JavaScript con un DOM simulado; no sustituyen una inspección visual.
+
+Verificado en esta entrega: macOS con Python 3.13, FastAPI 0.135.2, LangGraph 1.1.3 y langchain-openai 1.1.11. No se verificaron versiones reales de Ollama, llama.cpp u oMLX: la consulta a los motores locales no se autorizó en la sesión. Se verificó en Brave la creación de proyectos, la recuperación del contexto al recargar y el historial vacío en escritorio. La revisión móvil queda pendiente. Usa el botón de prueba contra tu servidor antes de procesar documentos.
 
 ## Notas de uso
 
-- El flujo espera al menos un documento cargado en `app/docs/transcripciones/` y un CSV en `app/docs/csv/`.
+- El flujo espera al menos una transcripción y una pauta CSV cargadas en el proyecto seleccionado.
 - El contexto del estudio se envía desde la interfaz antes de iniciar la codificación.
 - Si un archivo ya existe con el mismo hash, la carga se rechaza como duplicado.
 
@@ -124,3 +224,16 @@ El código se distribuye bajo licencia MIT. Puedes usarlo, copiarlo,
 modificarlo y distribuirlo, siempre que conserves el aviso de copyright y la
 licencia incluida en este repositorio. Revisa `LICENSE` y `NOTICE` para más
 detalle.
+
+
+### Libro de códigos por proyecto
+
+La **pauta de preguntas CSV** define IDs, orden y agrupación de evaluadas y sondeos. El **libro de códigos** define las etiquetas disponibles, sus definiciones y macrocategorías. El libro predeterminado conserva las 27 entradas originales y no requiere pasos adicionales.
+
+En Configuración, después de los archivos de entrada, puedes descargar una plantilla ya completada y seleccionar «Usar libro personalizado». Edita el CSV con las columnas obligatorias `codigo,definicion,macrocategoria`: UTF-8 con o sin BOM, separado por coma o punto y coma; entrecomilla campos que contienen separadores o saltos de línea. Se ignoran filas vacías y columnas adicionales. Los campos obligatorios no pueden estar vacíos; los encabezados y códigos no pueden repetirse. Los códigos se comparan sin distinguir mayúsculas ni espacios exteriores para detectar duplicados, y se conserva su escritura aceptada.
+
+Un libro válido se activa al cargarlo y **reemplaza completamente** al predeterminado. Una carga inválida muestra filas y columnas con errores y conserva el libro anterior. Puedes volver al predeterminado y reutilizar después el personalizado guardado. Seleccionar personalizado sin un archivo válido bloquea el inicio. Durante la ejecución no se puede cambiar el libro.
+
+Cada ejecución conserva el catálogo, origen, nombre y hash utilizados al iniciar. Los trabajos históricos sin esa información muestran «No registrado». Codificador y revisor reciben solo códigos y definiciones; Python valida las etiquetas exactas y asigna macrocategorías mediante un join muchos a uno que conserva el orden. Los sondeos mantienen código y macrocategoría vacíos. Los códigos inválidos admiten dos correcciones adicionales, independientes de las revisiones de calidad; si persisten, la entrevista no se exporta.
+
+API: `GET /api/codebooks/template`; `GET /api/projects/{id}/codebook` para consultar; `POST` a la misma ruta con multipart `file` para validar y activar; `PATCH` con `{"mode":"default"}` o `{"mode":"custom"}` para seleccionar. `/upload/csv` sigue dedicado exclusivamente a la pauta. El inicio resuelve siempre la configuración persistida y no admite catálogos enviados por el cliente.

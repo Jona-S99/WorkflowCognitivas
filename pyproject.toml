@@ -5,6 +5,7 @@ description = "Agente codificador de Entrevistas Cognitivas"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "sqlalchemy>=2.0.48",
     "arize-phoenix>=13.19.2",
     "docling>=2.80.0",
     "fastapi[standard]>=0.135.1",
@@ -14,4 +15,6 @@ dependencies = [
     "openinference-instrumentation-langchain>=0.1.61",
     "polars>=1.39.3",
     "python-multipart>=0.0.20",
+    "python-dotenv>=1.0.1",
+    "xlsxwriter>=3.2.0",
 ]

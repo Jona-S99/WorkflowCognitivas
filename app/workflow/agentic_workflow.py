@@ -7,49 +7,19 @@
 # ---------------------------------------------------------------------------
 # Librerias
 # ---------------------------------------------------------------------------
-from dotenv import load_dotenv
 from pathlib import Path
 
 from typing import TypedDict, Annotated, NotRequired
-from langchain.chat_models import init_chat_model
 from langgraph.graph import StateGraph, START, END
-from langgraph.types import Send
+from langgraph.runtime import Runtime
+from langchain_core.runnables import RunnableConfig
+from app.inference import InferenceContext, InferenceError, generate_structured
 from operator import add
 import polars as pl
 
-try:
-    from phoenix.otel import register
-    from openinference.instrumentation.langchain import LangChainInstrumentor
-except Exception:
-    register = None
-    LangChainInstrumentor = None
-
 from app.workflow.pydantic_models import PautaOrdenada
+from app.codebook import validate_rows
 from app.workflow.sub_agent import sub_graph_compiled
-from app.workflow.convert_docling import convertir_documento, convertir_entrevistas
-
-
-# ---------------------------------------------------------------------------
-# Variables de entorno
-# ---------------------------------------------------------------------------
-load_dotenv()
-
-
-# ---------------------------------------------------------------------------
-# Observabilidad con phoenix
-# ---------------------------------------------------------------------------
-if register and LangChainInstrumentor:
-    try:
-        tracer_provider = register(
-            project_name="CodificacionCognitivas",
-            endpoint="http://localhost:6006/v1/traces",
-        )
-        LangChainInstrumentor().instrument(tracer_provider=tracer_provider)
-    except Exception:
-        # Si observabilidad no está disponible, el workflow sigue funcionando.
-        tracer_provider = None
-else:
-    tracer_provider = None
 
 
 # ---------------------------------------------------------------------------
@@ -57,6 +27,9 @@ else:
 # ---------------------------------------------------------------------------
 # Defino el estado global
 class State(TypedDict):
+    codebook: list[dict]
+    output_dir: NotRequired[str]
+    markdown_dir: NotRequired[str]
     document_path: NotRequired[str]
     document_name: NotRequired[str]
     csv_text: str
@@ -70,44 +43,6 @@ class State(TypedDict):
 # Inicializo el grafo con el estado global
 graph = StateGraph(State)
 
-# Mapeo código -> macrocategoría para enriquecer la matriz final.
-MACROCATEGORIA_DATA = [
-    ["Comprensión y comunicación", "Instrucciones inadecuadas"],
-    ["Comprensión y comunicación", "Instrucciones complicadas o poco claras"],
-    ["Comprensión y comunicación", "Dificultades en administración de la pregunta"],
-    ["Comprensión y comunicación", "Pregunta vaga"],
-    ["Comprensión y comunicación", "Conceptos complejos, técnicos o no definidos"],
-    ["Comprensión y comunicación", "Traslado de temas desde la pregunta anterior"],
-    ["Comprensión y comunicación", "Se necesita transición"],
-    ["Comprensión y comunicación", "Orden de las preguntas"],
-    ["Comprensión y comunicación", "Pregunta muy larga o fraseo complicado"],
-    ["Comprensión y comunicación", "Suposición errónea"],
-    ["Comprensión y comunicación", "Preguntas múltiples"],
-    ["Comprensión y comunicación", "Temas trasladados de la pregunta anterior"],
-    ["Comprensión y comunicación", "Periodo vago o variante"],
-    ["Estimación y juicio", "Estimación compleja de realizar"],
-    ["Estimación y juicio", "Potencialmente sensible o deseable socialmente"],
-    ["Recuerdo", "Escasez de información"],
-    ["Recuerdo", "Alto detalle requerido"],
-    ["Selección de la respuesta", "Categorías complejas o no definidas"],
-    ["Selección de la respuesta", "Categorías vagas"],
-    ["Selección de la respuesta", "Orden de las categorías"],
-    ["Selección de la respuesta", "Utiliza categorías erróneas"],
-    ["Selección de la respuesta", "Categorías de respuesta muy largas"],
-    ["Selección de la respuesta", "Categorías superpuestas"],
-    ["Selección de la respuesta", "Categorías múltiples"],
-    ["Selección de la respuesta", "Categorías faltantes"],
-    ["Otros", "Otros problemas"],
-    ["Otros", "Responde correctamente"],
-]
-
-MACROCATEGORIA_DF = pl.DataFrame(
-    MACROCATEGORIA_DATA,
-    schema=["macrocategoria", "codigo_base"],
-    orient="row",
-)
-
-
 # ---------------------------------------------------------------------------
 # Nodos del grafo
 # ---------------------------------------------------------------------------
@@ -119,10 +54,11 @@ def convertir_documentos_markdown(state: State) -> dict:
     Ejecuta la conversión de documentos crudos (PDF/DOC/DOCX) a markdown.
     Este nodo opera por efecto lateral escribiendo archivos en `app/docs/markdown`.
     """
+    from app.workflow.convert_docling import convertir_documento, convertir_entrevistas
     document_path = state.get("document_path")
     if document_path:
         nombre_documento = Path(document_path).stem
-        contenido_md = convertir_documento(document_path)
+        contenido_md = convertir_documento(document_path, state.get("markdown_dir"))
         return {"md_text": contenido_md, "document_name": nombre_documento}
 
     convertir_entrevistas()
@@ -130,7 +66,7 @@ def convertir_documentos_markdown(state: State) -> dict:
 
 
 # Nodo 1: Extracción de preguntas y sondeos desde la transcripción
-def extractor_preguntas(state: State) -> dict:
+def extractor_preguntas(state: State, runtime: Runtime[InferenceContext]) -> dict:
     """
     LLM1:\n
     Lee la transcripción MD y la pauta CSV.
@@ -249,42 +185,34 @@ Si `evaluadas` y `sondeos` quedarían vacíos, omite el grupo.
 {md_text}
 """
 
-    # Configuracion del primer modelo
-    llm = init_chat_model("gpt-5-mini", model_provider="openai")
-    llm_estructurado = llm.with_structured_output(
-        PautaOrdenada, method="function_calling", include_raw=True
-    )
-
-    # Ejecutar el modelo con gpt-5-mini
-    resultado = llm_estructurado.invoke(prompt)
-
-    # Devolver solo la parte estructurada de la salida
-    return {"bloque_preguntas": resultado["parsed"].model_dump()}
+    resultado = generate_structured("extraction", prompt, PautaOrdenada, runtime.context)
+    return {"bloque_preguntas": resultado.model_dump()}
 
 
-# Nodo 2: subagente de codificación y revisión de codificación
-def fanout_a_subagente(state: State):
+def fanout_a_subagente(state: State, config: RunnableConfig, runtime: Runtime[InferenceContext]):
     grupos = state["bloque_preguntas"]["grupos"]
-    contexto_estudio = state.get("contexto_estudio", "")
-    sends = []
-    for bloque in grupos:
-        sends.append(
-            Send(
-                "ciclo_calidad",
-                {
-                    "bloque": bloque,
-                    "contexto_estudio_sub": contexto_estudio,
-                    "intentos": 0,
-                    "matriz_vaciado_raw": {},
-                    "score": 0.0,
-                    "revision": False,
-                    "comentarios_revision": "",
-                    "warning": False,
-                    "matriz_vaciado_final": [],
-                },
-            )
-        )
-    return sends
+    limit = runtime.context.config.concurrency(len(grupos))
+    from app.api.runtime import append_workflow_log
+    append_workflow_log(f"Bloques={len(grupos)}; concurrencia efectiva={limit}.")
+    tasks = [{
+        "bloque": bloque,
+        "codebook": state["codebook"],
+        "contexto_estudio_sub": state.get("contexto_estudio", ""),
+        "intentos": 0, "matriz_vaciado_raw": {}, "score": 0.0,
+        "revision": False, "comentarios_revision": "", "warning": False,
+        "matriz_vaciado_final": [],
+    } for bloque in grupos]
+    # batch waits for every scheduled task and preserves input order, including errors.
+    results = sub_graph_compiled.batch(
+        tasks, config={**config, "max_concurrency": limit},
+        context=runtime.context, return_exceptions=True,
+    ) if tasks else []
+    errors = [result for result in results if isinstance(result, Exception)]
+    if errors:
+        raise InferenceError("Falló un bloque de la entrevista. " + str(errors[0])
+                             if isinstance(errors[0], InferenceError)
+                             else "Falló un bloque de la entrevista; revisa el motor y los modelos.") from None
+    return {"matriz_vaciado_final": [row for result in results for row in result["matriz_vaciado_final"]]}
 
 
 # Nodo 3: Recolección de resultados del subagente y construcción de la matriz final
@@ -427,32 +355,18 @@ def agregar_macrocategoria(state: State) -> dict:
             }
         )
 
-    # Normaliza el código para mapear variantes del tipo
-    # "Pregunta vaga: Ambigüedad..." -> "Pregunta vaga".
-    df = df.with_columns(
-        pl.col("codigo")
-        .cast(pl.Utf8)
-        .fill_null("")
-        .str.strip_chars()
-        .str.split_exact(":", 1)
-        .struct.field("field_0")
-        .str.strip_chars()
-        .alias("codigo_base")
+    catalog = state["codebook"]
+    try:
+        validate_rows(rows, catalog)
+    except ValueError as error:
+        raise InferenceError(str(error)) from None
+    mapping = pl.DataFrame(catalog).select("codigo", "macrocategoria")
+    df_con_macro = df.join(mapping, on="codigo", how="left", validate="m:1", maintain_order="left")
+    if df_con_macro.filter((pl.col("tipo") == "evaluada") & pl.col("macrocategoria").is_null()).height:
+        raise InferenceError("Error de integridad: una evaluada no tiene macrocategoría en el libro activo.")
+    df_con_macro = df_con_macro.with_columns(
+        pl.when(pl.col("tipo") == "sondeo").then(pl.lit("")).otherwise(pl.col("macrocategoria")).alias("macrocategoria")
     )
-
-    df_con_macro = df.join(MACROCATEGORIA_DF, on="codigo_base", how="left").drop(
-        "codigo_base"
-    )
-
-    if "macrocategoria" in df_con_macro.columns:
-        df_con_macro = df_con_macro.with_columns(
-            pl.when(
-                pl.col("codigo").cast(pl.Utf8).fill_null("").str.strip_chars() == ""
-            )
-            .then(pl.lit(""))
-            .otherwise(pl.col("macrocategoria").fill_null("Sin clasificar"))
-            .alias("macrocategoria")
-        )
 
     print("Matriz final con macrocategoría:")
     print(df_con_macro)
@@ -476,12 +390,22 @@ def exportar_matriz_xlsx(state: State) -> dict:
     else:
         df = pl.DataFrame()
 
+    try:
+        validate_rows(rows, state["codebook"])
+        macros = {item["codigo"]: item["macrocategoria"] for item in state["codebook"]}
+        for row in rows:
+            expected = "" if row["tipo"] == "sondeo" else macros[row["codigo"]]
+            if row.get("macrocategoria") != expected:
+                raise ValueError("Error de integridad: macrocategoría distinta del libro activo.")
+    except ValueError as error:
+        raise InferenceError(str(error)) from None
+
     nombre_base = state.get("document_name")
     if not nombre_base:
         document_path = state.get("document_path", "")
         nombre_base = Path(document_path).stem if document_path else "matriz_vaciado"
 
-    carpeta_salida = Path("matriz_vaciado")
+    carpeta_salida = Path(state.get("output_dir", "matriz_vaciado"))
     carpeta_salida.mkdir(parents=True, exist_ok=True)
     ruta_xlsx = carpeta_salida / f"{nombre_base}.xlsx"
 
@@ -497,7 +421,7 @@ def exportar_matriz_xlsx(state: State) -> dict:
 # Para cada nodo, se registra su función en el grafo, asignandole un nombre unico.
 graph.add_node("extractor_preguntas", extractor_preguntas)
 graph.add_node("convertir_documentos_markdown", convertir_documentos_markdown)
-graph.add_node("ciclo_calidad", sub_graph_compiled)
+graph.add_node("fanout_a_subagente", fanout_a_subagente)
 graph.add_node("construccion_matriz_final", construccion_matriz_final)
 graph.add_node("agregar_macrocategoria", agregar_macrocategoria)
 graph.add_node("exportar_matriz_xlsx", exportar_matriz_xlsx)
@@ -509,12 +433,8 @@ graph.add_node("exportar_matriz_xlsx", exportar_matriz_xlsx)
 # indicando el orden de ejecucion y el paso de informacion entre ellos.
 graph.add_edge(START, "convertir_documentos_markdown")
 graph.add_edge("convertir_documentos_markdown", "extractor_preguntas")
-graph.add_conditional_edges(
-    "extractor_preguntas",
-    fanout_a_subagente,
-    ["ciclo_calidad"],
-)
-graph.add_edge("ciclo_calidad", "construccion_matriz_final")
+graph.add_edge("extractor_preguntas", "fanout_a_subagente")
+graph.add_edge("fanout_a_subagente", "construccion_matriz_final")
 graph.add_edge("construccion_matriz_final", "agregar_macrocategoria")
 graph.add_edge("agregar_macrocategoria", "exportar_matriz_xlsx")
 graph.add_edge("exportar_matriz_xlsx", END)

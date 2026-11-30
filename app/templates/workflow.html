@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="{{ url_for('static', path='css/main.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', path='css/home.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/home.css') }}?v=20261130-6">
 </head>
 
 <body>
@@ -26,16 +26,11 @@
           <span>Workflow Cognitivas</span>
         </a>
 
-        <div class="home-nav-actions">
-          <a href="/" class="home-topbar-action">
-            <i class="bi bi-arrow-left"></i>
-            Inicio
-          </a>
-          <a href="/config" class="home-topbar-action">
-            <i class="bi bi-arrow-right"></i>
-            Configurar
-          </a>
-        </div>
+        <nav class="home-nav-actions" aria-label="Navegación principal">
+          <a href="/" class="home-topbar-action">Inicio</a>
+          <a href="/projects" class="home-topbar-action">Proyectos</a>
+          <a href="/workflow" class="home-topbar-action" aria-current="page">Flujo</a>
+        </nav>
       </div>
     </header>
 
@@ -78,10 +73,6 @@
               <p>Arquitectura del grafo</p>
               <h2 id="workflow-graph-title">Orquestación completa del workflow</h2>
             </div>
-            <a href="/config" class="home-primary-btn">
-              <i class="bi bi-play-fill"></i>
-              Ejecutar
-            </a>
           </div>
 
           <div class="home-mermaid-card">

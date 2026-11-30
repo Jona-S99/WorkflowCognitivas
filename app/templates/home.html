@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="{{ url_for('static', path='css/main.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', path='css/home.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/home.css') }}?v=20261130-4">
 </head>
 
 <body>
@@ -26,10 +26,6 @@
           <span>Workflow Cognitivas</span>
         </a>
 
-        <a href="/config" class="home-topbar-action">
-          <i class="bi bi-arrow-right"></i>
-          Configurar
-        </a>
       </div>
     </header>
 
@@ -46,9 +42,9 @@
               </p>
 
               <div class="home-actions">
-                <a href="/config" class="home-primary-btn">
+                <a href="/projects" class="home-primary-btn">
                   <i class="bi bi-play-fill"></i>
-                  Iniciar workflow
+                  Proyectos
                 </a>
                 <a href="/workflow" class="home-secondary-btn">
                   <i class="bi bi-diagram-3"></i>
@@ -74,38 +70,27 @@
           </div>
 
           <div class="col-lg-6">
-            <div class="home-product-panel" aria-label="Resumen del workflow">
+            <section class="home-product-panel" aria-labelledby="process-title">
               <div class="home-panel-header">
-                <div>
-                  <p>Estado del proceso</p>
-                  <strong>Preparado para configurar</strong>
-                </div>
-                <span class="home-status-dot" aria-hidden="true"></span>
+                <h2 id="process-title">Estado del proceso</h2>
               </div>
-
-              <div class="home-panel-body">
+              <div class="home-panel-body" aria-live="polite" aria-atomic="true">
                 <img src="{{ url_for('static', path='img/logo.png') }}" alt="Workflow Cognitivas" class="home-panel-logo">
-
-                <div class="home-run-list">
-                  <div class="home-run-item active">
-                    <span>01</span>
-                    <p>Cargar transcripciones</p>
-                  </div>
-                  <div class="home-run-item">
-                    <span>02</span>
-                    <p>Adjuntar pauta CSV</p>
-                  </div>
-                  <div class="home-run-item">
-                    <span>03</span>
-                    <p>Agregar contexto del estudio</p>
-                  </div>
-                  <div class="home-run-item">
-                    <span>04</span>
-                    <p>Ejecutar codificación y revisión</p>
-                  </div>
+                <p id="home-project-total" class="home-project-total">Cargando proyectos…</p>
+                <dl id="home-project-counts" class="home-project-counts" hidden>
+                  <div><dt>Sin ejecutar</dt><dd id="home-count-pending">0</dd></div>
+                  <div><dt>En ejecución</dt><dd id="home-count-running">0</dd></div>
+                  <div><dt>Completados</dt><dd id="home-count-completed">0</dd></div>
+                  <div><dt>Requieren atención</dt><dd id="home-count-attention">0</dd></div>
+                </dl>
+                <div id="home-activity" class="home-activity" hidden>
+                  <span class="home-activity-dot" aria-hidden="true"></span>
+                  <p id="home-activity-text"></p>
                 </div>
+                <p id="home-summary-error" class="home-summary-error" hidden>No se pudo actualizar el estado. <button type="button" id="home-summary-retry">Reintentar</button></p>
+                <noscript>Activa JavaScript para consultar el estado de tus proyectos.</noscript>
               </div>
-            </div>
+            </section>
           </div>
         </div>
       </div>
@@ -113,7 +98,7 @@
 
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="{{ url_for('static', path='js/home.js') }}" defer></script>
 </body>
 
 </html>
