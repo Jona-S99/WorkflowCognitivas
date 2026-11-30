@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ titulo_page }}</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/main.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/home.css') }}?v=20261130-6">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/projects.css') }}?v=6">
+  <script src="{{ url_for('static', path='js/projects.js') }}?v=4" defer></script>
+</head>
+<body>
+  <div class="home-page projects-page">
+    <header class="home-topbar">
+      <div class="container home-topbar-inner">
+        <a class="home-brand" href="/">
+          <img src="{{ url_for('static', path='img/logo.png') }}" alt="">
+          <span>Workflow Cognitivas</span>
+        </a>
+        <nav class="home-nav-actions" aria-label="Navegación principal">
+          <a href="/" class="home-topbar-action">Inicio</a>
+          <a href="/projects" class="home-topbar-action projects-current" aria-current="page">Proyectos</a>
+          <a href="/workflow" class="home-topbar-action">Flujo</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container projects-main">
+      <div class="projects-layout">
+        <div class="projects-content">
+      <div class="projects-heading">
+        <h1>Mis proyectos</h1>
+      </div>
+
+        <section class="projects-collection" aria-labelledby="collection-heading">
+          <div class="projects-list-heading">
+            <h2 id="collection-heading">Todos los proyectos <span id="project-count">0</span></h2>
+            <label class="projects-sort" for="project-sort">Ordenar
+              <select id="project-sort">
+                <option value="newest">Más recientes</option>
+                <option value="oldest">Más antiguos</option>
+                <option value="name">Nombre A–Z</option>
+              </select>
+            </label>
+          </div>
+          <div id="projects-empty" class="projects-empty">
+            <i class="bi bi-folder2-open" aria-hidden="true"></i>
+            <h3>Un espacio para tu próximo estudio</h3>
+            <p>Aún no tienes proyectos. Crea el primero con el formulario y comienza a organizar tu trabajo.</p>
+            <button type="button" id="focus-project-name" class="home-secondary-btn">Crear mi primer proyecto <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+          </div>
+          <ul id="project-list" class="project-list" aria-label="Lista de proyectos" hidden></ul>
+        </section>
+        </div>
+
+        <aside class="projects-sidebar" aria-labelledby="new-project-heading">
+          <div class="projects-sidebar-heading">
+            <i class="bi bi-folder-plus" aria-hidden="true"></i>
+            <h2 id="new-project-heading">Nuevo proyecto</h2>
+          </div>
+          <p>Dale un nombre y describe brevemente qué quieres estudiar.</p>
+          <form id="project-form">
+            <label for="project-name">Nombre del proyecto <span aria-hidden="true">*</span></label>
+            <input id="project-name" name="name" class="form-control" maxlength="100" placeholder="Ej.: Estudio de experiencia usuaria" required aria-describedby="project-name-error">
+            <p id="project-name-error" class="projects-error" hidden>Escribe un nombre para crear el proyecto.</p>
+
+            <label for="project-description">Descripción <span class="projects-optional">(opcional)</span></label>
+            <textarea id="project-description" name="description" class="form-control" rows="4" maxlength="300" placeholder="Objetivo, participantes o alcance del estudio…" aria-describedby="description-count"></textarea>
+            <p id="description-count" class="projects-character-count">0 / 300</p>
+
+            <button type="submit" class="home-primary-btn"><i class="bi bi-plus-lg" aria-hidden="true"></i> Crear proyecto</button>
+          </form>
+          <p class="projects-preview-note">Tus proyectos y su trabajo se guardan automáticamente en este equipo.</p>
+        </aside>
+      </div>
+      <p id="project-feedback" class="projects-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+    </main>
+  </div>
+  <dialog id="delete-project-dialog" class="project-confirm" aria-labelledby="delete-project-title" aria-describedby="delete-project-message">
+    <h2 id="delete-project-title">¿Eliminar proyecto definitivamente?</h2>
+    <p id="delete-project-message">Se eliminará <strong id="delete-project-name"></strong> junto con sus archivos, contexto, ejecuciones y resultados. Esta acción no se puede deshacer.</p>
+    <p id="delete-project-error" class="projects-error" role="alert" hidden>No se pudo eliminar el proyecto. Inténtalo de nuevo.</p>
+    <div class="project-confirm-actions">
+      <button type="button" id="cancel-project-delete" class="home-secondary-btn" autofocus>Cancelar</button>
+      <button type="button" id="confirm-project-delete" class="home-primary-btn">Eliminar definitivamente</button>
+    </div>
+  </dialog>
+  <template id="project-template">
+    <li class="project-row">
+      <a class="project-row-link" href="/projects">
+        <span class="project-row-main">
+          <strong class="project-name"></strong>
+          <span class="project-description"></span>
+          <span class="project-meta"><span>Creado el <time></time></span></span>
+        </span>
+        <i class="bi bi-arrow-right" aria-hidden="true"></i>
+      </a>
+      <button class="project-delete" type="button"><i class="bi bi-trash3" aria-hidden="true"></i><span>Eliminar</span></button>
+    </li>
+  </template>
+</body>
+</html>

@@ -15,9 +15,10 @@
 
   <link rel="stylesheet" href="{{ url_for('static', path='css/main.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='css/upload.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/config.css') }}">
 </head>
 
-<body>
+<body class="config-page">
   <nav class="navbar navbar-expand-lg navbar-light sticky-top config-navbar">
     <div class="container">
       <a class="navbar-brand config-brand" href="/">
@@ -27,6 +28,9 @@
 
       <div class="navbar-nav-row">
         <ul class="navbar-nav ms-auto">
+          <li class="nav-item">
+            <a class="nav-link" href="/projects">Proyectos</a>
+          </li>
           <li class="nav-item">
             <a class="nav-link" href="/">Inicio</a>
           </li>
@@ -40,34 +44,20 @@
 
   <section class="upload-hero">
     <div class="container">
-      <p class="config-kicker">Configuración de codificación</p>
-      <div class="config-hero-grid">
+      <div class="config-hero-content">
         <div>
-          <h1>Prepara el workflow</h1>
+          <h1 id="coding-project-name">Prepara el workflow</h1>
           <p class="lead">Carga los insumos, define el contexto del estudio y monitorea la codificación desde una sola vista.</p>
         </div>
 
-        <div class="config-step-rail" aria-label="Pasos de configuración">
-          <div class="config-step-pill active">
-            <span>01</span>
-            <p>Archivos</p>
-          </div>
-          <div class="config-step-pill">
-            <span>02</span>
-            <p>Contexto</p>
-          </div>
-          <div class="config-step-pill">
-            <span>03</span>
-            <p>Logs</p>
-          </div>
-        </div>
+
       </div>
     </div>
   </section>
 
   <section class="upload-section">
     <div class="container">
-      <div class="config-step-heading">
+      <div class="config-step-heading" id="input-files">
         <span>01</span>
         <div>
           <h2>Archivos de entrada</h2>
@@ -76,85 +66,132 @@
       </div>
 
       <div class="row g-4">
-        <div class="col-lg-6">
-          <div class="upload-card h-100">
-            <div class="upload-header">
-              <div class="icon-box">
-                <i class="bi bi-file-earmark-text"></i>
-              </div>
+        <div class="col-12">
+          <div class="upload-card h-100 config-panel config-upload-panel config-transcriptions">
+            <div class="upload-header config-panel-header">
               <div>
                 <h3>Transcripciones</h3>
                 <p>PDF, DOC o DOCX. Puedes cargar múltiples archivos.</p>
               </div>
             </div>
 
-            <div class="upload-dropzone" id="dropzone-document">
-              <input type="file" id="file-document" accept=".doc,.docx,.pdf" multiple hidden>
-              <i class="bi bi-cloud-upload upload-icon"></i>
-              <p class="mb-2"><strong>Arrastra tus transcripciones aquí</strong></p>
-              <p class="text-muted small mb-3">o selecciona archivos desde tu equipo</p>
-              <button type="button" class="btn btn-primary" onclick="document.getElementById('file-document').click()">
-                <i class="bi bi-folder2-open me-2"></i>Seleccionar archivos
-              </button>
-              <p class="text-muted small mt-3 mb-0">Formatos permitidos: DOC, DOCX y PDF</p>
+            <div class="transcription-layout">
+              <div class="transcription-upload">
+                <div class="upload-dropzone" id="dropzone-document">
+                  <input type="file" id="file-document" accept=".doc,.docx,.pdf" multiple hidden>
+                  <i class="bi bi-cloud-upload upload-icon"></i>
+                  <p class="mb-2"><strong>Arrastra tus transcripciones aquí</strong></p>
+                  <p class="text-muted small mb-3">o selecciona archivos desde tu equipo</p>
+                  <button type="button" class="btn btn-primary" onclick="document.getElementById('file-document').click()">
+                    <i class="bi bi-folder2-open me-2"></i>Seleccionar archivos
+                  </button>
+                  <p class="text-muted small mt-3 mb-0">Formatos permitidos: DOC, DOCX y PDF</p>
+                </div>
+
+                <div class="upload-file-list" id="file-list-document" style="display: none;"></div>
+
+              <div class="upload-message" id="message-document" style="display: none;"></div>
+              </div>
+              <div class="interview-browser">
+                <div class="nav nav-tabs" role="tablist" aria-label="Estado de entrevistas">
+                  <button type="button" class="nav-link active" id="tab-pending" role="tab" aria-selected="true" aria-controls="interview-panel" onclick="changeInterviewTab('pending')">Pendientes (0)</button>
+                  <button type="button" class="nav-link" id="tab-completed" role="tab" aria-selected="false" aria-controls="interview-panel" onclick="changeInterviewTab('completed')">Codificadas (0)</button>
+                </div>
+                <label class="form-label mt-3" for="interview-search">Buscar entrevista por nombre</label>
+                <input id="interview-search" class="form-control" type="search" oninput="interviewPage=1; renderInterviews()">
+                <div id="interview-panel" role="tabpanel" aria-labelledby="tab-pending">
+                  <p id="interview-empty" class="text-muted mt-3" aria-live="polite"></p>
+                  <div id="interview-list" class="upload-file-list"></div>
+                  <div class="d-flex align-items-center justify-content-between gap-2 mt-3">
+                    <button type="button" id="interview-prev" class="btn btn-outline-secondary btn-sm" onclick="interviewPage--; renderInterviews()">Anterior</button>
+                    <span id="interview-page" class="small" aria-live="polite"></span>
+                    <button type="button" id="interview-next" class="btn btn-outline-secondary btn-sm" onclick="interviewPage++; renderInterviews()">Siguiente</button>
+                  </div>
+                </div>
+                <p id="recoding-hint" class="small mt-3" hidden>La selección se procesará con la pauta, el contexto, el libro de códigos y el motor actuales. Se conservarán los resultados anteriores.</p>
+              </div>
+
             </div>
-
-            <div class="upload-file-list" id="file-list-document" style="display: none;"></div>
-
-            <div id="clear-all-documents" style="display: none;">
-              <button type="button" class="btn btn-outline-danger btn-sm w-100 mt-3" id="btn-clear-documents" onclick="deleteAllDocuments()">
-                <i class="bi bi-trash me-2"></i>Limpiar todos los archivos
-              </button>
-            </div>
-
-            <div class="upload-message" id="message-document" style="display: none;"></div>
           </div>
         </div>
 
-        <div class="col-lg-6">
-          <div class="upload-card h-100">
-            <div class="upload-header">
-              <div class="icon-box">
-                <i class="bi bi-filetype-csv"></i>
-              </div>
+      </div>
+
+      <div class="row g-4 mt-0">
+        <div class="col-12">
+          <div class="upload-card h-100 config-panel config-upload-panel config-csv">
+            <div class="upload-header config-panel-header">
               <div>
-                <h3>Pauta CSV</h3>
-                <p>Archivo de codificación que guía el análisis.</p>
+                <h3>Pauta de preguntas CSV</h3>
+                <p>Define IDs, orden y agrupación de evaluadas y sondeos.</p>
               </div>
             </div>
 
-            <div class="upload-dropzone" id="dropzone-csv">
-              <input type="file" id="file-csv" accept=".csv" hidden>
-              <i class="bi bi-cloud-upload upload-icon"></i>
-              <p class="mb-2"><strong>Arrastra la pauta aquí</strong></p>
-              <p class="text-muted small mb-3">o selecciona un archivo CSV</p>
-              <button type="button" class="btn btn-primary" onclick="document.getElementById('file-csv').click()">
-                <i class="bi bi-folder2-open me-2"></i>Seleccionar CSV
-              </button>
-              <p class="text-muted small mt-3 mb-0">Solo habrá 1 pauta activa. Una nueva carga reemplaza la anterior.</p>
-            </div>
-
-            <div class="upload-file-info" id="file-info-csv" style="display: none;">
-              <div class="d-flex align-items-center justify-content-between">
-                <div class="d-flex align-items-center">
-                  <i class="bi bi-filetype-csv text-success me-3 fs-4"></i>
-                  <div>
-                    <p class="mb-0 fw-bold" id="filename-csv"></p>
-                    <p class="mb-0 small text-muted" id="filesize-csv"></p>
-                  </div>
+            <div class="csv-content">
+              <div class="upload-dropzone" id="dropzone-csv">
+                <input type="file" id="file-csv" accept=".csv" hidden>
+                <i class="bi bi-filetype-csv upload-icon" aria-hidden="true"></i>
+                <div class="csv-drop-copy">
+                  <p class="mb-1"><strong>Arrastra la pauta aquí</strong></p>
+                  <p class="text-muted small mb-0">Una pauta activa. Una nueva carga reemplaza la anterior.</p>
                 </div>
-                <button type="button" class="btn btn-sm btn-outline-danger" id="btn-delete-csv" onclick="deleteActiveCsv()">
-                  <i class="bi bi-x-lg"></i>
+                <button type="button" class="btn btn-outline-secondary" onclick="document.getElementById('file-csv').click()">
+                  <i class="bi bi-folder2-open me-2"></i>Seleccionar CSV
                 </button>
               </div>
-            </div>
 
-            <div class="upload-message" id="message-csv" style="display: none;"></div>
+              <div class="upload-file-info" id="file-info-csv" style="display: none;">
+                <div class="d-flex align-items-center justify-content-between">
+                  <div class="d-flex align-items-center">
+                    <i class="bi bi-filetype-csv text-success me-3 fs-4"></i>
+                    <div>
+                      <p class="mb-0 fw-bold" id="filename-csv"></p>
+                      <p class="mb-0 small text-muted" id="filesize-csv"></p>
+                    </div>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-outline-danger" id="btn-delete-csv" aria-label="Eliminar pauta CSV" onclick="deleteActiveCsv()">
+                    <i class="bi bi-x-lg"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div class="upload-message" id="message-csv" style="display: none;"></div>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="config-step-heading">
+      <div class="upload-card mt-4 config-panel" id="codebook-settings" aria-labelledby="codebook-heading">
+        <div class="upload-header config-panel-header">
+          <div><h2 id="codebook-heading">Libro de códigos</h2><p>Define los códigos disponibles, su significado y su macrocategoría.</p></div>
+        </div>
+        <div class="config-panel-body">
+        <fieldset id="codebook-controls" disabled aria-describedby="codebook-hint codebook-message">
+          <legend class="visually-hidden">Seleccionar libro de códigos</legend>
+          <div class="config-codebook-options">
+            <label class="form-check"><input class="form-check-input" type="radio" name="codebook-mode" value="default" checked> Usar libro predeterminado</label>
+            <label class="form-check"><input class="form-check-input" type="radio" name="codebook-mode" value="custom"> Usar libro personalizado</label>
+          </div>
+          <div id="codebook-upload" hidden>
+            <label for="codebook-file" class="form-label fw-semibold">Cargar o reemplazar libro CSV</label>
+            <input class="form-control" type="file" id="codebook-file" accept=".csv,text/csv" aria-describedby="codebook-hint codebook-message">
+            <p id="codebook-hint" class="form-text">Columnas: codigo, definicion y macrocategoria. UTF-8, separado por coma o punto y coma; hasta 5 MB. El personalizado reemplaza todo el libro; puedes volver al predeterminado sin perderlo.</p>
+          </div>
+        </fieldset>
+        <a id="codebook-template" class="btn btn-sm btn-outline-secondary" href="/api/codebooks/template" download hidden>Descargar plantilla CSV</a>
+        <p id="codebook-summary" class="form-text mt-3" style="overflow-wrap:anywhere"></p>
+        <p id="codebook-message" class="form-text" role="status" aria-live="polite">Cargando libro de códigos…</p>
+        <button class="btn btn-sm btn-outline-secondary" type="button" id="codebook-retry" hidden>Reintentar</button>
+        <details id="codebook-preview" hidden>
+          <summary>Ver códigos del libro</summary>
+          <div class="table-responsive mt-3" role="region" aria-label="Vista previa del libro de códigos" tabindex="0">
+            <table class="table table-sm"><thead><tr><th scope="col">Código</th><th scope="col">Definición</th><th scope="col">Macrocategoría</th></tr></thead><tbody id="codebook-rows"></tbody></table>
+          </div>
+        </details>
+        </div>
+      </div>
+
+      <div class="config-step-heading" id="study-settings">
         <span>02</span>
         <div>
           <h2>Contexto del estudio</h2>
@@ -164,55 +201,86 @@
 
       <div class="row mt-4">
         <div class="col-12">
-          <div class="upload-card">
-            <div class="upload-header mb-3">
-              <div class="icon-box">
-                <i class="bi bi-journal-text"></i>
-              </div>
+          <div class="upload-card config-panel">
+            <div class="upload-header config-panel-header">
               <div>
                 <h3>Contexto para los agentes</h3>
                 <p>Una descripción clara mejora la consistencia de la matriz final.</p>
               </div>
             </div>
 
+            <div class="config-panel-body">
             <label for="study-context" class="form-label fw-semibold">Instrucciones y alcance del análisis</label>
-            <textarea id="study-context" class="form-control context-textbox" placeholder="Ejemplo: objetivo del estudio, población entrevistada, alcance, criterios de análisis, sesgos esperados, etc."></textarea>
+            <textarea maxlength="200000" id="study-context" class="form-control context-textbox" placeholder="Ejemplo: objetivo del estudio, población entrevistada, alcance, criterios de análisis, sesgos esperados, etc."></textarea>
+            <p id="context-save-status" class="form-text" role="status" aria-live="polite"></p>
+            <button id="retry-context-save" class="btn btn-sm btn-outline-secondary" type="button" hidden>Reintentar guardado</button>
             <p class="context-hint" id="context-validation-msg">
-              Para habilitar "Codificar" debes subir al menos una transcripción, un CSV y completar este contexto.
+              Para habilitar «Codificar», sube las entrevistas y la pauta CSV, selecciona el libro de códigos, completa el contexto y configura el modelo.
             </p>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="upload-card mt-4" id="inference-settings" aria-labelledby="inference-heading">
-        <div class="upload-header mb-3">
-          <div class="icon-box"><i class="bi bi-sliders" aria-hidden="true"></i></div>
-          <div><h2 id="inference-heading">Motor y modelos</h2><p>Estas preferencias se aplican al próximo trabajo. Las claves se mantienen solo mientras esta página esté abierta.</p></div>
-        </div>
-        <div class="row g-3">
-          <div class="col-md-6"><label for="inference-mode" class="form-label">Motor</label>
-            <select id="inference-mode" class="form-select"><option value="openai">OpenAI</option><option value="local">Local</option></select></div>
-          <div class="col-md-6" data-local><label for="inference-profile" class="form-label">Perfil del servidor</label>
-            <select id="inference-profile" class="form-select"><option value="ollama">Ollama</option><option value="llama.cpp">llama.cpp</option><option value="omlx">oMLX</option><option value="compatible">Compatible con OpenAI</option></select></div>
-          <div class="col-12" data-local><label for="inference-url" class="form-label">URL del servidor local</label>
-            <input id="inference-url" type="url" class="form-control" placeholder="http://localhost:11434/v1" spellcheck="false">
-            <p class="form-text">El servidor debe admitir Chat Completions con JSON Schema. Los motores y modelos se instalan por separado.</p></div>
-          <div class="col-md-4"><label for="inference-extraction" class="form-label">Modelo de extracción</label><input id="inference-extraction" class="form-control" maxlength="200" spellcheck="false"></div>
-          <div class="col-md-4"><label for="inference-coding" class="form-label">Modelo de codificación</label><input id="inference-coding" class="form-control" maxlength="200" spellcheck="false"></div>
-          <div class="col-md-4"><label for="inference-review" class="form-label">Modelo de revisión</label><input id="inference-review" class="form-control" maxlength="200" spellcheck="false"></div>
-          <div class="col-12"><button type="button" id="inference-same-model" class="btn btn-outline-secondary btn-sm">Usar modelo de extracción en las tres etapas</button></div>
-          <div class="col-md-6" data-local><label for="inference-concurrency" class="form-label">Bloques simultáneos</label><input id="inference-concurrency" type="number" min="1" max="256" step="1" value="1" class="form-control"><p class="form-text">El motor administra la memoria y el paralelismo efectivo.</p></div>
-          <div class="col-12" id="inference-parallel">Todos los bloques de cada entrevista. Las entrevistas se procesan una por una.</div>
-          <div class="col-md-6" id="inference-auth-field"><label for="inference-auth" class="form-label">Autenticación local</label><select id="inference-auth" class="form-select"><option value="none">Ninguna</option><option value="api_key">API key</option></select></div>
-          <div class="col-12" id="inference-managed" role="status" hidden>Credencial configurada en el servidor</div>
-          <div class="col-md-6" id="inference-key-field"><label for="inference-key" class="form-label">API key</label><input id="inference-key" type="password" class="form-control" autocomplete="off" spellcheck="false" aria-describedby="inference-key-hint"><p id="inference-key-hint" class="form-text">Se requiere nuevamente al recargar. Nunca se guarda en las preferencias.</p></div>
-          <div class="col-12"><button type="button" id="inference-test" class="btn btn-outline-primary">Probar conexión y modelos</button><p class="form-text">Envía contenido sintético a las tres etapas. En OpenAI consume uso de la API.</p></div>
-          <div class="col-12" id="inference-results" role="status" aria-live="polite"></div>
+      <div class="config-step-heading" id="engine-settings">
+        <span>03</span>
+        <div>
+          <h2 id="inference-heading">Motor y modelos</h2>
+          <p>Configura cómo se procesará tu próximo trabajo.</p>
         </div>
       </div>
 
-      <div class="config-step-heading">
-        <span>03</span>
+      <section class="upload-card mt-4 inference-panel" id="inference-settings" aria-labelledby="inference-heading">
+        <header class="inference-header">
+          <div><h3 class="h5 mb-0">Configuración de inferencia</h3></div>
+          <div class="inference-provider"><label for="inference-mode">Motor de inferencia</label><select id="inference-mode" class="form-select"><option value="local">Local</option><option value="openai">OpenAI</option></select></div>
+        </header>
+
+        <div class="inference-section inference-server">
+          <div class="inference-server-heading">
+            <i class="bi bi-hdd-network" aria-hidden="true" data-local></i>
+            <h3 id="inference-connection-heading">Servidor local</h3>
+          </div>
+          <div class="inference-connection-grid" data-local>
+            <div><label for="inference-profile" class="form-label">Perfil del servidor</label><select id="inference-profile" class="form-select"><option value="omlx">oMLX</option><option value="ollama">Ollama</option><option value="llama.cpp">llama.cpp</option><option value="compatible">Compatible con OpenAI</option></select></div>
+            <div><label for="inference-url" class="form-label">URL del servidor</label><input id="inference-url" type="url" class="form-control" placeholder="http://localhost:8000/v1" spellcheck="false"></div>
+          </div>
+        <div class="inference-access" id="inference-access" hidden>
+          <div id="inference-managed" class="inference-managed" role="status" hidden><i class="bi bi-shield-check" aria-hidden="true"></i> Credencial configurada en el servidor</div>
+          <div class="inference-connection-grid">
+            <input id="inference-auth" type="hidden" value="api_key">
+            <div id="inference-key-field"><label for="inference-key" class="form-label">API key</label><input id="inference-key" type="password" class="form-control" autocomplete="off" spellcheck="false" aria-describedby="inference-key-hint"><p id="inference-key-hint" class="form-text">Solo se mantiene mientras esta página esté abierta. No se guarda en las preferencias.</p></div>
+          </div>
+        </div>
+
+        <div id="inference-results" class="inference-results" role="status" aria-live="polite"></div>
+        </div>
+
+        <div class="inference-section">
+          <div class="inference-section-heading"><h3>Modelos por etapa</h3></div>
+          <div data-local class="mb-3">
+            <button type="button" id="inference-models-refresh" class="btn btn-outline-secondary btn-sm">Actualizar modelos</button>
+            <p id="inference-models-status" class="form-text" role="status" aria-live="polite">Consultando modelos del servidor…</p>
+          </div>
+          <div class="inference-model-grid">
+            <div class="inference-model"><label id="inference-extraction-label" for="inference-extraction" class="form-label">Extracción</label><p id="inference-extraction-hint">Organiza la información de las entrevistas.</p><input id="inference-extraction" class="form-control" maxlength="200" spellcheck="false" aria-describedby="inference-extraction-hint"><select id="inference-extraction-local" class="form-select" aria-label="Modelo local de extracción" aria-describedby="inference-models-status" hidden></select></div>
+            <div class="inference-model"><label id="inference-coding-label" for="inference-coding" class="form-label">Codificación</label><p id="inference-coding-hint">Aplica el libro de códigos al contenido.</p><input id="inference-coding" class="form-control" maxlength="200" spellcheck="false" aria-describedby="inference-coding-hint"><select id="inference-coding-local" class="form-select" aria-label="Modelo local de codificación" aria-describedby="inference-models-status" hidden></select></div>
+            <div class="inference-model"><label id="inference-review-label" for="inference-review" class="form-label">Revisión</label><p id="inference-review-hint">Revisa la codificación generada.</p><input id="inference-review" class="form-control" maxlength="200" spellcheck="false" aria-describedby="inference-review-hint"><select id="inference-review-local" class="form-select" aria-label="Modelo local de revisión" aria-describedby="inference-models-status" hidden></select></div>
+          </div>
+        </div>
+
+        <details class="inference-advanced">
+          <summary>Opciones de procesamiento</summary>
+          <div class="inference-advanced-content">
+            <div data-local><label for="inference-concurrency" class="form-label">Bloques simultáneos</label><input id="inference-concurrency" type="number" min="1" max="256" step="1" value="1" class="form-control" aria-describedby="inference-concurrency-hint"><p class="form-text" id="inference-concurrency-hint">El motor administra la memoria y el paralelismo efectivo.</p></div>
+            <p id="inference-parallel">Se procesan todos los bloques de cada entrevista en paralelo. Las entrevistas se procesan una por una.</p>
+          </div>
+        </details>
+
+      </section>
+
+      <div class="config-step-heading" id="execution-settings">
+        <span>04</span>
         <div>
           <h2>Codificación y logs</h2>
           <p>Ejecuta el workflow y revisa el avance por archivo junto con los eventos del proceso.</p>
@@ -221,17 +289,15 @@
 
       <div class="row mt-4" id="coding-progress-section" style="display: none;">
         <div class="col-12">
-          <div class="upload-card">
-            <div class="upload-header mb-3">
-              <div class="icon-box">
-                <i class="bi bi-activity"></i>
-              </div>
+          <div class="upload-card config-panel">
+            <div class="upload-header config-panel-header">
               <div>
                 <h3>Estado del workflow</h3>
                 <p>Monitorea progreso, archivos procesados y eventos técnicos.</p><p id="active-inference" class="form-text"></p>
               </div>
             </div>
 
+            <div class="config-panel-body">
             <div class="coding-panel-header">
               <p class="mb-0 fw-semibold">Progreso</p>
               <p class="mb-0" id="coding-counter">0/0</p>
@@ -256,20 +322,31 @@
                 </ul>
               </div>
             </div>
+            </div>
           </div>
         </div>
       </div>
 
+      <section class="upload-card mt-4 config-panel config-history" aria-labelledby="history-heading">
+        <header class="config-panel-header"><h2 id="history-heading">Historial de codificación</h2></header>
+        <div class="config-panel-body">
+        <p id="history-message" role="status">Cargando ejecuciones…</p>
+        <button id="history-retry" class="btn btn-sm btn-outline-secondary" type="button" hidden>Reintentar carga del historial</button>
+        <ul id="execution-history" class="list-unstyled"></ul>
+        </div>
+      </section>
+
       <div class="row mt-5">
         <div class="col-12">
           <div class="step-navigation">
-            <button type="button" class="btn btn-outline-secondary" onclick="goToHome()">
-              <i class="bi bi-arrow-left me-2"></i>Volver al inicio
-            </button>
-            <button type="button" class="btn btn-primary" id="btn-codificar" onclick="startCoding()" disabled>
+            <a href="/projects" class="btn btn-outline-secondary">
+              <i class="bi bi-arrow-left me-2"></i>Volver a proyectos
+            </a>
+            <button type="button" class="btn btn-primary" id="btn-codificar" aria-describedby="coding-requirements" onclick="startCoding()" disabled>
               <i class="bi bi-play-fill me-2"></i>Codificar
             </button>
           </div>
+          <p id="coding-requirements" class="form-text mt-3" role="status" aria-live="polite">Completa los requisitos para habilitar «Codificar».</p>
         </div>
       </div>
     </div>
@@ -277,8 +354,12 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
-  <script src="{{ url_for('static', path='js/inference.js') }}"></script>
+  <script src="{{ url_for('static', path='js/project-context.js') }}"></script>
+  <script src="{{ url_for('static', path='js/inference.js') }}?v=20261130-models-per-stage"></script>
+  <script src="{{ url_for('static', path='js/codebook.js') }}"></script>
+  <script src="{{ url_for('static', path='js/interviews.js') }}"></script>
   <script>
+    const projectFetch = (url, options) => fetch(`${url}${url.includes('?') ? '&' : '?'}project=${encodeURIComponent(window.projectId)}`, options);
     let uploadedFiles = {
       document: [],
       csv: null
@@ -366,7 +447,7 @@
     function showDocumentList() {
       document.getElementById('dropzone-document').style.display = 'none';
       document.getElementById('file-list-document').style.display = 'block';
-      document.getElementById('clear-all-documents').style.display = 'block';
+
     }
 
     function renderFileStatus(status, message = '') {
@@ -443,12 +524,29 @@
     }
 
     function checkCanCode() {
-      const hasDocuments = uploadedFiles.document.length > 0;
+      const count = codingInterviewCount();
+      const hasDocuments = count > 0;
       const hasCsv = !!uploadedFiles.csv;
       const hasContext = document.getElementById('study-context').value.trim().length > 0;
-      const canCode = hasDocuments && hasCsv && hasContext && window.inferenceUI?.ready();
+      const requirements = [
+        [hasDocuments, interviewTab === 'completed' ? 'seleccionar entrevistas para recodificar' : 'tener entrevistas pendientes'],
+        [hasCsv, 'subir la pauta CSV'],
+        [window.codebookUI?.ready(), 'seleccionar un libro de códigos válido'],
+        [hasContext, 'completar el contexto del estudio'],
+        [window.inferenceUI?.ready(), 'configurar el modelo y sus credenciales'],
+      ];
+      const missing = requirements.filter(([ready]) => !ready).map(([, label]) => label);
+      const canCode = missing.length === 0;
+      window.codebookUI?.lock(workflowRunning);
 
       document.getElementById('btn-codificar').disabled = workflowRunning || !canCode;
+      document.getElementById('btn-codificar').textContent = interviewTab === 'completed'
+        ? `Volver a codificar ${count} ${count === 1 ? 'seleccionada' : 'seleccionadas'}`
+        : count ? `Codificar ${count} ${count === 1 ? 'pendiente' : 'pendientes'}` : 'No hay entrevistas pendientes';
+      document.querySelectorAll('#interview-list button, #interview-list input, #file-document, #file-csv, #btn-delete-csv').forEach(el => el.disabled = workflowRunning);
+      document.getElementById('coding-requirements').textContent = workflowRunning
+        ? 'Codificación en curso.'
+        : missing.length ? `Falta: ${missing.join('; ')}.` : 'Todo listo para codificar.';
       document.getElementById('context-validation-msg').style.color = hasContext ? 'var(--color-success)' : 'var(--color-muted)';
     }
 
@@ -494,7 +592,7 @@
       formData.append('file', file);
 
       try {
-        const response = await fetch('/upload/document', { method: 'POST', body: formData });
+        const response = await projectFetch('/upload/document', { method: 'POST', body: formData });
         const result = await response.json();
 
         if (result.success) {
@@ -560,7 +658,7 @@
       showMessage('csv', 'Subiendo archivo...', 'loading');
 
       try {
-        const response = await fetch('/upload/csv', { method: 'POST', body: formData });
+        const response = await projectFetch('/upload/csv', { method: 'POST', body: formData });
         const result = await response.json();
 
         if (result.success) {
@@ -613,7 +711,7 @@
       }
 
       try {
-        const response = await fetch(`/upload/document/${encodedFilename}`, { method: 'DELETE' });
+        const response = await projectFetch(`/upload/document/${encodedFilename}`, { method: 'DELETE' });
         const result = await response.json();
 
         if (!response.ok || !result.success) {
@@ -630,30 +728,6 @@
       }
     }
 
-    async function deleteAllDocuments() {
-      const button = document.getElementById('btn-clear-documents');
-      button.disabled = true;
-      button.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Limpiando archivos';
-      showMessage('document', 'Eliminando transcripciones...', 'loading');
-
-      try {
-        const response = await fetch('/upload/documents', { method: 'DELETE' });
-        const result = await response.json();
-
-        if (!response.ok || !result.success) {
-          throw new Error(result.detail || result.message || 'No se pudieron eliminar las transcripciones.');
-        }
-
-        showMessage('document', result.message || 'Transcripciones eliminadas.', 'success');
-        await refreshUploadState();
-      } catch (error) {
-        showMessage('document', error.message || 'No se pudieron eliminar las transcripciones.', 'error');
-      } finally {
-        button.disabled = false;
-        button.innerHTML = '<i class="bi bi-trash me-2"></i>Limpiar todos los archivos';
-      }
-    }
-
     async function deleteActiveCsv() {
       const button = document.getElementById('btn-delete-csv');
       button.disabled = true;
@@ -661,7 +735,7 @@
       showMessage('csv', 'Eliminando pauta CSV...', 'loading');
 
       try {
-        const response = await fetch('/upload/csv', { method: 'DELETE' });
+        const response = await projectFetch('/upload/csv', { method: 'DELETE' });
         const result = await response.json();
 
         if (!response.ok || !result.success) {
@@ -679,55 +753,13 @@
     }
 
     function applyRestoredDocuments(documents) {
-      const dropzone = document.getElementById('dropzone-document');
-      const fileList = document.getElementById('file-list-document');
-      const clearBtn = document.getElementById('clear-all-documents');
-
-      fileList.innerHTML = '';
-      uploadedFiles.document = [];
-
-      if (!Array.isArray(documents) || documents.length === 0) {
-        dropzone.style.display = 'flex';
-        fileList.style.display = 'none';
-        clearBtn.style.display = 'none';
-        document.getElementById('file-document').value = '';
-        checkCanCode();
-        return;
-      }
-
-      dropzone.style.display = 'none';
-      fileList.style.display = 'block';
-      clearBtn.style.display = 'block';
-
-      documents.forEach((doc) => {
-        addUploadedDocument(doc.name);
-
-        const fileId = `file-restored-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-        const encoded = encodeURIComponent(doc.name);
-        const item = document.createElement('div');
-        item.className = 'upload-file-item';
-        item.id = fileId;
-        item.dataset.filename = doc.name;
-        item.innerHTML = `
-          <div class="upload-file-row">
-            <div class="d-flex align-items-center flex-grow-1 min-width-0">
-              <i class="bi bi-file-earmark-text text-primary me-3 fs-4"></i>
-              <div class="flex-grow-1 min-width-0">
-                <p class="mb-0 fw-bold upload-file-name">${escapeHtml(doc.name)}</p>
-                <p class="mb-0 small text-muted">${formatFileSize(Number(doc.size || 0))}</p>
-              </div>
-              <div class="upload-status">
-                ${renderFileStatus('loaded', 'Listo para codificar.')}
-                <button type="button" class="btn btn-sm btn-outline-danger ms-2" onclick="deleteUploadedDocument('${encoded}', '${fileId}')" aria-label="Eliminar ${escapeHtml(doc.name)}">
-                  <i class="bi bi-x-lg"></i>
-                </button>
-              </div>
-            </div>
-          </div>
-        `;
-        fileList.appendChild(item);
-      });
-
+      interviewDocuments = documents;
+      const ids = new Set(documents.filter(d => d.status === 'completed').map(d => d.id));
+      for (const id of selectedInterviews) if (!ids.has(id)) selectedInterviews.delete(id);
+      uploadedFiles.document = documents.map(d => d.name);
+      document.getElementById('dropzone-document').style.display = 'flex';
+      document.getElementById('file-list-document').style.display = 'none';
+      renderInterviews();
       checkCanCode();
     }
 
@@ -754,7 +786,7 @@
 
     async function refreshUploadState() {
       try {
-        const response = await fetch('/upload/state');
+        const response = await projectFetch('/upload/state');
         const result = await response.json();
 
         if (!result.success) return;
@@ -769,19 +801,7 @@
     }
 
     async function syncUploadTruth() {
-      try {
-        const response = await fetch('/upload/state');
-        const result = await response.json();
-        if (!result.success) return;
-
-        uploadedFiles.document = Array.isArray(result.documents)
-          ? result.documents.map((doc) => doc.name)
-          : [];
-        uploadedFiles.csv = result.csv && result.csv.name ? result.csv.name : null;
-        checkCanCode();
-      } catch (error) {
-        showMessage('document', 'No se pudo sincronizar el estado de archivos.', 'error');
-      }
+      await refreshUploadState();
     }
 
     const loadUploadState = refreshUploadState;
@@ -890,21 +910,23 @@
 
     async function pollWorkflowStatus() {
       try {
-        const response = await fetch('/workflow/status');
+        const response = await projectFetch('/workflow/status');
         const result = await response.json();
         if (!result.success) return;
 
         renderWorkflowStatus(result);
         workflowRunning = !!result.running;
+        checkCanCode();
 
         if (!result.running) {
           workflowRunning = false;
           stopWorkflowPolling();
+          await loadExecutionHistory();
+          await refreshUploadState();
           checkCanCode();
         }
       } catch (error) {
-        workflowRunning = false;
-        stopWorkflowPolling();
+        workflowRunning = true;
         checkCanCode();
         appendProgressLog('No se pudo obtener el estado del workflow.', 'bi-exclamation-triangle-fill text-danger');
       }
@@ -916,6 +938,7 @@
     }
 
     async function startCoding() {
+      checkCanCode();
       if (document.getElementById('btn-codificar').disabled) return;
 
       document.getElementById('coding-progress-section').style.display = 'block';
@@ -923,7 +946,9 @@
       checkCanCode();
 
       const contextoEstudio = document.getElementById('study-context').value.trim();
-      const totalDocs = uploadedFiles.document.length || 1;
+      const totalDocs = codingInterviewCount();
+      const selection = [...selectedInterviews];
+      const mode = interviewTab === 'completed' ? 'selected' : 'pending';
       setCodingProgress(5, 0, totalDocs);
       appendProgressLog('Iniciando workflow de codificación...', 'bi-play-circle-fill text-primary');
 
@@ -931,7 +956,7 @@
         const response = await fetch('/workflow/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contexto_estudio: contextoEstudio, ...window.inferenceUI.payload() })
+          body: JSON.stringify({ project_id: window.projectId, mode, document_ids: selection, contexto_estudio: contextoEstudio, ...window.inferenceUI.payload() })
         });
         const result = await response.json();
 
@@ -942,20 +967,112 @@
           return;
         }
 
+        selectedInterviews.clear();
+        await refreshUploadState();
         appendProgressLog('Workflow iniciado correctamente.', 'bi-check-circle-fill text-success');
         await pollWorkflowStatus();
-        startWorkflowPolling();
+        if (workflowRunning) startWorkflowPolling();
       } catch (error) {
-        workflowRunning = false;
+        workflowRunning = true;
         checkCanCode();
+        startWorkflowPolling();
         appendProgressLog('Error de conexión al iniciar la codificación.', 'bi-exclamation-triangle-fill text-danger');
       }
     }
 
+    let contextSaveTimer;
+    let contextSaveQueue = Promise.resolve();
+    function saveContext() {
+      const context = document.getElementById('study-context').value;
+      contextSaveQueue = contextSaveQueue.then(async () => {
+        const status = document.getElementById('context-save-status');
+        try {
+          const response = await fetch(`/api/projects/${encodeURIComponent(window.projectId)}`, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({context}), keepalive: true});
+          if (!response.ok) throw new Error();
+          if (document.getElementById('study-context').value === context) status.textContent = 'Contexto guardado.';
+          document.getElementById('retry-context-save').hidden = true;
+        } catch {
+          status.textContent = 'No se pudo guardar el contexto. Reintenta antes de salir.';
+          document.getElementById('retry-context-save').hidden = false;
+        }
+      });
+      return contextSaveQueue;
+    }
+    window.addEventListener('pagehide', () => {
+      if (contextSaveTimer) { clearTimeout(contextSaveTimer); saveContext(); }
+    });
+
+    async function loadExecutionHistory() {
+      const message = document.getElementById('history-message');
+      const retry = document.getElementById('history-retry');
+      try {
+        const response = await fetch(`/api/projects/${encodeURIComponent(window.projectId)}/executions`);
+        if (!response.ok) throw new Error();
+        const {executions} = await response.json();
+        const list = document.getElementById('execution-history');
+        list.replaceChildren();
+        const labels = {starting: 'Iniciando', running: 'En curso', completed: 'Completada', completed_with_errors: 'Completada con errores', failed: 'Fallida', interrupted: 'Interrumpida'};
+        for (const execution of executions) {
+          const item = document.createElement('li');
+          item.className = 'py-3 border-bottom';
+          const details = document.createElement('details');
+          const summary = document.createElement('summary');
+          summary.textContent = `${execution.started_at || execution.id} · ${labels[execution.status] || execution.status}`;
+          details.append(summary);
+          const text = document.createElement('p');
+          text.className = 'mt-2';
+          const book = execution.codebook;
+          text.textContent = `${execution.message || ""} · Libro de códigos: ${book ? (book.source === "default" ? "Predeterminado" : book.name) : "No registrado"}`;
+          details.append(text);
+          const button = document.createElement('button');
+          button.type = 'button'; button.className = 'btn btn-sm btn-outline-secondary'; button.textContent = 'Ver matrices';
+          const output = document.createElement('ul');
+          button.addEventListener('click', async () => {
+            button.disabled = true;
+            try {
+              const response = await fetch(`/api/projects/${encodeURIComponent(window.projectId)}/executions/${encodeURIComponent(execution.id)}/results`);
+              if (!response.ok) throw new Error();
+              const {results} = await response.json();
+              output.replaceChildren();
+              for (const result of results) {
+                const row = document.createElement('li');
+                const link = document.createElement('a');
+                link.href = result.download_url; link.textContent = `Descargar matriz de ${result.document}`;
+                row.append(link); output.append(row);
+              }
+              if (!results.length) output.textContent = 'Esta ejecución todavía no tiene matrices disponibles.';
+            } catch { output.textContent = 'No se pudieron cargar las matrices. Intenta nuevamente.'; }
+            finally { button.disabled = false; }
+          });
+          details.append(button, output); item.append(details); list.append(item);
+        }
+        message.textContent = executions.length ? '' : 'Aún no hay ejecuciones en este proyecto.';
+        retry.hidden = true;
+      } catch {
+        message.textContent = 'No se pudo cargar el historial.';
+        retry.hidden = false;
+      }
+    }
+
     async function initializeConfigPage() {
+      try {
+        if (!await window.projectSession) return;
+      } catch (error) {
+        document.getElementById('context-save-status').textContent = error.message;
+        return;
+      }
       await window.inferenceUI.initialize();
+      await window.codebookUI.load();
       await loadUploadState();
-      document.getElementById('study-context').addEventListener('input', checkCanCode);
+      await loadExecutionHistory();
+      document.getElementById('study-context').addEventListener('input', () => {
+        checkCanCode();
+        clearTimeout(contextSaveTimer);
+        document.getElementById('context-save-status').textContent = 'Cambios pendientes de guardar…';
+        contextSaveTimer = setTimeout(saveContext, 500);
+      });
+      document.getElementById('retry-context-save').addEventListener('click', saveContext);
+      document.getElementById('history-retry').addEventListener('click', loadExecutionHistory);
       checkCanCode();
       await pollWorkflowStatus();
       if (workflowRunning) {

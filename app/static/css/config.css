@@ -1,0 +1,140 @@
+/* Shared configuration surfaces, aligned with Motor y modelos. */
+.config-page { --config-muted: #59616b; }
+.config-page ::selection { background: #c8e6e6; color: var(--config-ink); }
+.config-page .upload-hero { padding-top: 2.5rem; }
+.config-page .upload-hero h1 { font-family: 'IBM Plex Sans', sans-serif; font-size: clamp(2rem, 4vw, 3rem); line-height: 1.15; font-weight: 600; }
+.config-page .upload-hero p.lead { font-size: 1rem; max-width: 65ch; color: var(--config-muted); }
+.config-page .config-step-pill { text-decoration: none; background: transparent; border-color: var(--config-line); }
+.config-page .config-step-pill:hover { background: var(--config-teal-soft); border-color: var(--config-teal); }
+.config-page .config-step-pill p { font-weight: 500; }
+.config-page .config-step-heading { scroll-margin-top: 110px; margin-top: 2.5rem; padding-top: 1.5rem; }
+.config-page .config-step-heading h2 { font-size: 1.25rem; font-weight: 600; }
+.config-page .config-step-heading p { font-size: .9rem; color: var(--config-muted); }
+.config-page .config-step-heading > span { background: transparent; border: 0; width: 28px; flex-basis: 28px; }
+.config-page .config-panel { padding: 0; box-shadow: none; overflow: hidden; }
+.config-page .config-panel-header { display: flex; align-items: center; gap: 1rem; padding: 1.5rem 2rem; margin: 0; background: rgba(11, 122, 136, .045); border-bottom: 1px solid var(--config-line); }
+.config-page .config-panel-header :is(h2,h3) { margin: 0; font-size: 1.15rem; font-weight: 600; color: var(--config-ink); }
+.config-page .config-panel-header p { margin: .35rem 0 0; font-size: .88rem; color: var(--config-muted); }
+.config-page .config-panel-body { padding: 1.5rem 2rem; }
+.config-page .config-upload-panel .upload-dropzone { margin: 1.5rem; padding: 1.75rem 1rem; min-height: 230px; background: transparent; border-color: #b7c5c4; border-radius: 6px; }
+.config-page .config-upload-panel .upload-dropzone:hover,
+.config-page .config-upload-panel .upload-dropzone.dragover { background: var(--config-teal-soft); border-color: var(--config-teal); }
+.config-page .upload-icon { font-size: 2rem; margin-bottom: .75rem; }
+.config-page .upload-dropzone strong { font-weight: 500; }
+.config-page .upload-dropzone .text-muted { color: var(--config-muted) !important; font-size: .8rem; }
+.config-page .config-upload-panel :is(.upload-file-list,.upload-file-info,.upload-message,#clear-all-documents) { margin: 1rem 1.5rem; }
+.config-page .upload-file-item { background: transparent; border-width: 0 0 1px; border-radius: 0; padding: .9rem 0; }
+.config-page .upload-file-item:last-child { border-bottom: 0; }
+.config-page .upload-file-info { background: transparent; border: 0; padding: .5rem 0; }
+.config-page .upload-file-info .d-flex { min-width: 0; }
+.config-page #filename-csv { overflow-wrap: anywhere; }
+.config-page .btn { min-height: 40px; font-weight: 500; }
+.config-page .btn-primary { font-weight: 500; }
+.config-page .btn-outline-secondary { border-color: #b4bab9; color: #47525d; }
+.config-page .btn-outline-secondary:hover { background: #e9eeeb; color: var(--config-ink); }
+.config-page :is(button,a,summary):focus-visible { outline: 2px solid var(--config-teal); outline-offset: 3px; }
+.config-page :is(.form-control,.form-select) { min-height: 44px; background-color: #fffefa; border-color: #c6cbc9; color: var(--config-ink); border-radius: 6px; caret-color: var(--config-teal); }
+.config-page :is(.form-control,.form-select):focus { outline: 2px solid var(--config-teal); outline-offset: 2px; box-shadow: none; border-color: var(--config-teal); }
+.config-page .form-control::placeholder { color: #677079; }
+.config-page .form-label { font-size: .92rem; font-weight: 500 !important; }
+.config-page :is(.form-text,.context-hint) { color: var(--config-muted); font-size: .82rem; line-height: 1.55; max-width: 75ch; }
+.config-page .context-textbox { min-height: 200px; line-height: 1.65; font-size: .95rem; }
+.config-page #context-save-status:empty { display: none; }
+.config-page .config-codebook-options { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin-bottom: 1rem; }
+.config-page .config-codebook-options .form-check { margin: 0; padding-top: .35rem; padding-bottom: .35rem; font-size: .92rem; }
+.config-page .form-check-input:checked { background-color: var(--config-teal); border-color: var(--config-teal); }
+.config-page .form-check-input:focus-visible { outline: 2px solid var(--config-teal); outline-offset: 3px; box-shadow: none; }
+.config-page #codebook-template { margin-top: .85rem; }
+.config-page #codebook-preview { border-top: 1px solid var(--config-line); margin-top: 1.25rem; padding-top: 1rem; }
+.config-page summary { color: #47525d; font-size: .9rem; font-weight: 500; cursor: pointer; }
+.config-page #codebook-settings table { font-size: .88rem; --bs-table-bg: transparent; --bs-table-color: var(--config-ink); --bs-table-border-color: var(--config-line); }
+.config-page #codebook-settings th { padding: .75rem; background: rgba(11,122,136,.045); font-weight: 500; }
+.config-page #codebook-settings td { padding: .75rem; line-height: 1.6; }
+.config-page .coding-log { background: transparent; border-radius: 6px; border-color: var(--config-line); padding: .5rem 1rem; scrollbar-color: #adbdbb transparent; scrollbar-width: thin; }
+.config-page .coding-log li { font-size: .85rem; padding: .75rem 0; overflow-wrap: anywhere; }
+.config-page .coding-log-title { font-size: .9rem; font-weight: 500; }
+.config-page .coding-panel-header { font-size: .9rem; }
+.config-page .progress { height: 16px; background: #e4ebe7; border-radius: 4px; }
+.config-page .progress-bar { font-variant-numeric: tabular-nums; }
+.config-page #active-inference { overflow-wrap: anywhere; }
+.config-page .config-history #history-message { color: var(--config-muted); font-size: .9rem; margin: 0; }
+.config-page #execution-history { margin-bottom: 0; }
+.config-page #execution-history > li:last-child { border-bottom: 0 !important; padding-bottom: 0 !important; }
+.config-page #execution-history p { color: var(--config-muted); font-size: .85rem; line-height: 1.6; overflow-wrap: anywhere; }
+.config-page #execution-history a { color: #096775; text-underline-offset: 3px; }
+.config-page .step-navigation { position: static; background: transparent; padding: 1.25rem 0 0; box-shadow: none; backdrop-filter: none; border-width: 1px 0 0; border-radius: 0; margin-top: 0; }
+@media (max-width: 991px) {
+  .config-page .upload-section .col-lg-6:first-child { margin-bottom: 0; }
+}
+@media (max-width: 767px) {
+  .config-page .config-panel-header, .config-page .config-panel-body { padding: 1.25rem; }
+  .config-page .config-upload-panel .upload-dropzone { margin: 1.25rem; }
+  .config-page .config-upload-panel :is(.upload-file-list,.upload-file-info,.upload-message,#clear-all-documents) { margin: 1rem 1.25rem; }
+  .config-page .config-step-heading { gap: .5rem; }
+  .config-page .config-codebook-options { flex-direction: column; gap: .35rem; }
+  .config-page .step-navigation { gap: .75rem; }
+}
+.config-page .interview-browser { margin: 1rem 1.5rem 1.5rem; }
+.config-page .interview-browser .upload-file-list { margin: .75rem 0; }
+.config-page .interview-browser .nav-link { color: var(--config-muted); }
+.config-page .interview-browser .nav-link.active { color: var(--config-teal); font-weight: 600; }
+.config-page .interview-browser .upload-file-name { overflow-wrap: anywhere; }
+.config-page .interview-browser a { color: #096775; text-underline-offset: 3px; }
+.config-page .interview-browser .form-check-input { flex-shrink: 0; min-width: 20px; min-height: 20px; }
+.config-page .interview-browser .form-check-input:focus-visible { outline: 2px solid var(--config-teal); outline-offset: 3px; }
+@media (max-width: 767px) {
+  .config-page .interview-browser { margin: 1rem 1.25rem; }
+  .config-page .interview-browser .nav-link { padding-inline: .65rem; }
+}
+/* Input section: a shared interview workspace and a compact guide row. */
+.config-page .transcription-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 2rem; padding: 1.5rem 2rem; align-items: start; }
+.config-page .transcription-upload { min-width: 0; }
+.config-page .config-transcriptions .upload-dropzone { margin: 0; min-height: 270px; }
+.config-page .config-transcriptions .interview-browser { margin: 0; min-width: 0; }
+.config-page .config-transcriptions .transcription-upload :is(.upload-file-list,.upload-message) { margin: 1rem 0 0; }
+.config-page .config-transcriptions #interview-list { max-height: 520px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #adbdbb transparent; }
+.config-page .config-csv { display: grid; grid-template-columns: minmax(230px, 1fr) minmax(0, 2fr); align-items: stretch; }
+.config-page .config-csv .config-panel-header { padding: 1.25rem 2rem; border-bottom: 0; }
+.config-page .csv-content { min-width: 0; padding: 1rem 1.5rem; }
+.config-page .config-csv .upload-dropzone { flex-direction: row; align-items: center; gap: 1rem; min-height: 0; padding: 1rem; margin: 0; text-align: left; }
+.config-page .config-csv .upload-icon { flex-shrink: 0; margin: 0; font-size: 1.75rem; }
+.config-page .csv-drop-copy { flex: 1; min-width: 0; }
+.config-page .config-csv .upload-dropzone .btn { flex-shrink: 0; }
+.config-page .config-csv :is(.upload-file-info,.upload-message) { margin: .5rem 0; }
+@media (max-width: 991px) {
+  .config-page .transcription-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 1.5rem; }
+  .config-page .config-csv { grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr); }
+  .config-page .config-csv .upload-dropzone { flex-wrap: wrap; }
+}
+@media (max-width: 767px) {
+  .config-page .transcription-layout { grid-template-columns: minmax(0, 1fr); padding: 1.25rem; }
+  .config-page .config-transcriptions .upload-dropzone { min-height: 0; }
+  .config-page .config-csv { grid-template-columns: minmax(0, 1fr); }
+  .config-page .config-csv .config-panel-header { padding: 1.25rem; border-bottom: 1px solid var(--config-line); }
+  .config-page .csv-content { padding: 1rem 1.25rem; }
+}
+
+/* Server connection: endpoint, credentials and verification share one rhythm. */
+.config-page .inference-server-heading { display: flex; align-items: center; gap: .65rem; margin-bottom: 1.5rem; }
+.config-page .inference-server-heading h3 { margin: 0; font-size: 1.05rem; }
+.config-page .inference-server-heading > i { color: var(--config-teal); font-size: 1.15rem; }
+.config-page .inference-server .inference-connection-grid { grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr); gap: 1.5rem; }
+.config-page .inference-server .inference-connection-grid > div { min-width: 0; }
+.config-page #inference-url { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .88rem; }
+.config-page .inference-server .inference-access { margin-top: 1.5rem; }
+.config-page .inference-server .inference-access .inference-connection-grid { grid-template-columns: minmax(0, 1fr); }
+.config-page .inference-server #inference-key-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1.5rem; align-items: center; }
+.config-page .inference-server #inference-key-field > .form-label { grid-column: 1 / -1; }
+.config-page .inference-server #inference-key { min-width: 0; }
+.config-page .inference-server #inference-key-hint { margin: 0; }
+.config-page .inference-server .inference-managed { padding: .85rem 1rem; background: #edf4ef; border-radius: 6px; line-height: 1.5; }
+.config-page .inference-server .inference-connection-test { margin-top: 1.75rem; padding-top: 1.25rem; gap: 1rem; }
+.config-page .inference-server .inference-connection-test p { font-size: .85rem; max-width: 46ch; }
+.config-page .inference-server .inference-results { margin-top: 1rem; border: 1px solid var(--config-line); border-radius: 6px; line-height: 1.6; }
+@media (max-width: 767px) {
+  .config-page .inference-server .inference-connection-grid { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .config-page .inference-server #inference-key-field { grid-template-columns: minmax(0, 1fr); row-gap: .5rem; }
+  .config-page .inference-server #inference-key-field > .form-label { margin-bottom: 0; }
+  .config-page .inference-server-heading { margin-bottom: 1.25rem; }
+  .config-page .inference-server .inference-connection-test { align-items: stretch; gap: .65rem; }
+}
