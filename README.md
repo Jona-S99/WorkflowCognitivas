@@ -18,6 +18,18 @@ La lógica principal vive en `app/workflow/` y el frontend en `app/templates/` y
 
 ## Cómo se ejecuta
 
+### Instalación con Docker en otro equipo
+
+Consulta [DOCKER.md](DOCKER.md) para instalar con Docker Compose, configurar OpenAI o un motor local, conservar proyectos y trasladar respaldos entre equipos. El repositorio incluye `Dockerfile`, `compose.yaml` y `.dockerignore`.
+
+Con Docker iniciado y `.env` configurado:
+
+```bash
+docker compose up -d --build --wait
+```
+
+Abre `http://localhost:8001`. No necesitas instalar Python ni `uv` en el equipo anfitrión.
+
 ### Requisitos
 
 - Python 3.13
@@ -34,13 +46,13 @@ uv sync
 ### Levantar la aplicación
 
 ```bash
-uv run uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload --port 8001
 ```
 
 Luego abre:
 
-- `http://127.0.0.1:8000/` para la página principal
-- `http://127.0.0.1:8000/projects` para crear o abrir un proyecto y acceder a su configuración
+- `http://127.0.0.1:8001/` para la página principal
+- `http://127.0.0.1:8001/projects` para crear o abrir un proyecto y acceder a su configuración
 
 ### Observabilidad opcional
 
@@ -99,7 +111,7 @@ Usa una sola instancia de Uvicorn, con un solo worker. El coordinador admite una
 Para elegir otra carpeta, define `WORKFLOW_DATA_DIR` **en el entorno del proceso**, antes de iniciar la app:
 
 ```bash
-WORKFLOW_DATA_DIR=/ruta/datos uv run uvicorn app.main:app --reload
+WORKFLOW_DATA_DIR=/ruta/datos uv run uvicorn app.main:app --reload --port 8001
 ```
 
 Los registros contienen rutas absolutas a los archivos: restaura las copias en la misma ubicación. Para respaldar todo el trabajo, detén la aplicación y copia la carpeta de datos completa, incluyendo los archivos binarios. `data/` está excluida de Git.
@@ -198,7 +210,7 @@ Para claves web, agrega `api_key` al cuerpo, fuera de `inference`. Se ignora si 
 
 `localhost` dentro de un contenedor identifica al contenedor, no a tu equipo. Para un motor en el host, Docker Desktop suele permitir `http://host.docker.internal:11434/v1`; en Linux configura el acceso al host (por ejemplo, `host.docker.internal:host-gateway`) o usa el nombre del servicio si el motor comparte una red Docker. Configura tanto la URL administrada como la seleccionada en la pantalla para que coincidan cuando quieras usar la clave local del servidor.
 
-Esta entrega no construye el despliegue Docker, autenticación de usuarios, fragmentación automática de entrevistas largas ni mezclas local/nube por etapa. Un despliegue compartido debe usar HTTPS y el control de acceso del entorno del equipo.
+El despliegue Docker se describe en [DOCKER.md](DOCKER.md). La app no incorpora autenticación de usuarios, fragmentación automática de entrevistas largas ni mezclas local/nube por etapa. Un despliegue compartido debe usar HTTPS y el control de acceso del entorno del equipo.
 
 ## Verificación
 
