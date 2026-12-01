@@ -1,9 +1,8 @@
-"""Incremental Phoenix traces with safe model inputs and outputs."""
+"""Phoenix traces with one span per operation and safe model payloads."""
 from contextlib import contextmanager
 from functools import wraps
 import json
 import logging
-from threading import Event, Thread
 import time
 
 from opentelemetry import trace
@@ -12,7 +11,6 @@ from opentelemetry.trace import Status, StatusCode
 
 logger = logging.getLogger(__name__)
 DEFAULT_ENDPOINT = "http://localhost:6006/v1/traces"
-HEARTBEAT_SECONDS = 5.0
 
 
 def configure_observability(enabled: bool, endpoint: str = DEFAULT_ENDPOINT):
@@ -24,7 +22,7 @@ def configure_observability(enabled: bool, endpoint: str = DEFAULT_ENDPOINT):
         provider = register(project_name="CodificacionCognitivas", endpoint=endpoint,
                             protocol="http/protobuf", batch=False, verbose=False)
         LangChainInstrumentor().instrument(tracer_provider=provider)
-        logger.info("Phoenix habilitado: exportación por span y señales de progreso cada 5 s.")
+        logger.info("Phoenix habilitado: exportación de nodos y llamadas al modelo al finalizar cada operación.")
         return provider
     except Exception:
         logger.warning("No se pudo inicializar Phoenix. Revisa la configuración de observabilidad.")
@@ -91,10 +89,7 @@ def _parent_context(prefer_langchain):
 
 @contextmanager
 def live_operation(name, *, kind="CHAIN", inputs=None, attributes=None, secrets=(), prefer_langchain=False):
-    """Export finished start/heartbeat spans while the real operation is still open.
-
-    Never record exception bodies: upstream HTTP errors can echo credentials.
-    """
+    """Record a single operation span without exposing upstream exception bodies."""
     tracer = trace.get_tracer(__name__)
     span = tracer.start_span(name, context=_parent_context(prefer_langchain))
     if not span.is_recording():
@@ -107,35 +102,7 @@ def live_operation(name, *, kind="CHAIN", inputs=None, attributes=None, secrets=
     observation.attribute("input.value", inputs)
     observation.attribute("input.mime_type", "text/plain" if isinstance(inputs, str) else "application/json")
     observation.attribute("workflow.estado", "en_curso")
-    parent = trace.set_span_in_context(span)
     started = time.monotonic()
-    stopped = Event()
-
-    def checkpoint(suffix, include_input=False):
-        marker = tracer.start_span(f"{name}.{suffix}", context=parent)
-        try:
-            target = Observation(marker, secrets)
-            target.attribute("openinference.span.kind", "CHAIN")
-            target.attribute("workflow.estado", "en_curso")
-            target.attribute("workflow.operacion", name)
-            target.attribute("workflow.elapsed_seconds", time.monotonic() - started)
-            for key, value in (attributes or {}).items():
-                if include_input or key.startswith("workflow.") or key in {"llm.model_name", "llm.provider"}:
-                    target.attribute(key, value)
-            if include_input:
-                target.attribute("input.value", inputs)
-                target.attribute("input.mime_type", "text/plain" if isinstance(inputs, str) else "application/json")
-        finally:
-            marker.end()
-
-    checkpoint("inicio", include_input=True)
-
-    def heartbeat():
-        while not stopped.wait(HEARTBEAT_SECONDS):
-            checkpoint("esperando")
-
-    worker = Thread(target=heartbeat, name="phoenix-progress", daemon=True)
-    worker.start()
     try:
         with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
             yield observation
@@ -146,9 +113,6 @@ def live_operation(name, *, kind="CHAIN", inputs=None, attributes=None, secrets=
         span.set_status(Status(StatusCode.ERROR, "La operación falló; consulta el error del workflow."))
         raise
     finally:
-        stopped.set()
-        # Bounded join: an unavailable collector must not hold up the workflow.
-        worker.join(timeout=0.1)
         observation.attribute("workflow.elapsed_seconds", time.monotonic() - started)
         span.end()
 

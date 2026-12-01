@@ -436,7 +436,11 @@ class TraceTests(unittest.TestCase):
             self.assertEqual(len({span.context.trace_id for span in spans}), 1)
             self.assertTrue(any('codificacion_cognitivas' in span.name for span in spans))
             self.assertTrue(any(span.name == 'llm.coding' for span in spans))
-            self.assertTrue(any(span.name == 'nodo.codificacion_cognitivas.inicio' for span in spans))
+            self.assertTrue(any(span.name == 'nodo.codificacion_cognitivas' for span in spans))
+            self.assertFalse(any(span.name.endswith(('.inicio', '.esperando')) for span in spans))
+            node_ids = {span.context.span_id for span in spans if span.name.startswith('nodo.')}
+            self.assertTrue(all(span.parent and span.parent.span_id in node_ids
+                                for span in spans if span.name.startswith('llm.')))
         finally:
             instrumentor.uninstrument()
             provider.shutdown()

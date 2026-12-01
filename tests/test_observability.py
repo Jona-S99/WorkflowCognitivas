@@ -61,35 +61,21 @@ class LiveTracingTests(unittest.TestCase):
     def spans(self, name):
         return [s for s in self.exporter.get_finished_spans() if s.name == name]
 
-    def test_input_and_heartbeat_export_before_operation_finishes_and_output_at_end(self):
-        with patch('app.observability.HEARTBEAT_SECONDS', 0.01):
-            with live_operation('slow-node', inputs={'bloque': 'P1'}, attributes={
-                'workflow.etapa': 'coding', 'llm.input_messages.0.message.content': 'prompt grande',
-            }) as observation:
-                self.assertEqual(len(self.spans('slow-node.inicio')), 1)
-                self.assertEqual(json.loads(self.spans('slow-node.inicio')[0].attributes['input.value']), {'bloque': 'P1'})
-                self.assertEqual(self.spans('slow-node'), [])
-                arrived = threading.Event()
-                original = self.exporter.export
-
-                def export(spans):
-                    result = original(spans)
-                    if any(s.name == 'slow-node.esperando' for s in spans):
-                        arrived.set()
-                    return result
-
-                with patch.object(self.exporter, 'export', side_effect=export):
-                    self.assertTrue(arrived.wait(1), 'Heartbeat did not export while operation was open')
-                self.assertGreater(self.spans('slow-node.esperando')[0].attributes['workflow.elapsed_seconds'], 0)
-                self.assertNotIn('llm.input_messages.0.message.content', self.spans('slow-node.esperando')[0].attributes)
-                self.assertEqual(self.spans('slow-node'), [])
-                observation.output({'filas': 1})
+    def test_operation_exports_once_with_input_output_and_duration(self):
+        with live_operation('slow-node', inputs={'bloque': 'P1'}, attributes={
+            'workflow.etapa': 'coding', 'llm.input_messages.0.message.content': 'prompt grande',
+        }) as observation:
+            self.assertEqual(self.exporter.get_finished_spans(), ())
+            observation.output({'filas': 1})
         span = self.spans('slow-node')[0]
+        self.assertEqual(len(self.exporter.get_finished_spans()), 1)
         self.assertEqual(span.status.status_code, StatusCode.OK)
+        self.assertEqual(json.loads(span.attributes['input.value']), {'bloque': 'P1'})
         self.assertEqual(json.loads(span.attributes['output.value']), {'filas': 1})
-        self.assertTrue(all(s.parent.span_id == span.context.span_id for s in self.spans('slow-node.inicio') + self.spans('slow-node.esperando')))
+        self.assertGreaterEqual(span.attributes['workflow.elapsed_seconds'], 0)
+        self.assertEqual(span.attributes['workflow.estado'], 'completado')
 
-    def test_model_start_visible_while_http_is_blocked_then_response_and_tokens(self):
+    def test_model_exports_response_and_tokens_after_http_finishes(self):
         entered, release = threading.Event(), threading.Event()
         errors = []
         original_client = httpx.Client
@@ -123,15 +109,16 @@ class LiveTracingTests(unittest.TestCase):
             try:
                 self.assertTrue(entered.wait(2))
                 self.assertEqual(self.spans('llm.review'), [])
-                start = self.spans('llm.review.inicio')[0]
-                self.assertEqual(start.attributes['input.value'], 'Prompt de revisión')
-                self.assertEqual(start.attributes['workflow.etapa'], 'review')
+                self.assertEqual(self.exporter.get_finished_spans(), ())
             finally:
                 release.set()
                 worker.join(3)
         self.assertFalse(worker.is_alive())
         self.assertEqual(errors, [])
         final = self.spans('llm.review')[0]
+        self.assertEqual(len(self.exporter.get_finished_spans()), 1)
+        self.assertEqual(final.attributes['input.value'], 'Prompt de revisión')
+        self.assertEqual(final.attributes['workflow.etapa'], 'review')
         self.assertEqual(json.loads(final.attributes['output.value']), REVIEW)
         self.assertEqual(final.attributes['llm.token_count.prompt'], 100)
         self.assertEqual(final.attributes['llm.token_count.completion'], 20)

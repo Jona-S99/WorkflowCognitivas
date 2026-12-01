@@ -119,7 +119,7 @@ PHOENIX_ENABLED=true
 PHOENIX_COLLECTOR_ENDPOINT=http://host.docker.internal:6006/v1/traces
 ```
 
-Reconstruye la app tras actualizar el código con `docker compose up -d --build --wait`. Abre `http://localhost:6006`, entra en **CodificacionCognitivas** y muestra todos los spans, con actualización de la vista activa. Verás señales `.inicio` y `.esperando` durante la ejecución y las salidas al finalizar cada nodo o llamada. Evita filtrar solo spans raíz para seguir una entrevista que aún está ejecutándose. La respuesta del modelo se publica al terminar esa llamada; las señales de espera llegan cada 5 segundos. Si Phoenix está en otro equipo, usa su endpoint accesible en `PHOENIX_COLLECTOR_ENDPOINT`.
+Reconstruye la app tras actualizar el código con `docker compose up -d --build --wait`. Abre `http://localhost:6006`, entra en **CodificacionCognitivas** y muestra todos los spans. Los nodos de LangGraph agrupan sus llamadas al modelo; cada span aparece al finalizar la operación, con su duración, entrada y salida. Evita filtrar solo spans raíz para ver los nodos ya terminados mientras continúa la entrevista. Si Phoenix está en otro equipo, usa su endpoint accesible en `PHOENIX_COLLECTOR_ENDPOINT`.
 
 ## 6. Comandos habituales
 
