@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TypedDict, Annotated, NotRequired
 from langgraph.graph import StateGraph, START, END
 from langgraph.runtime import Runtime
+from app.observability import observe_node
 from langchain_core.runnables import RunnableConfig
 from app.inference import InferenceContext, InferenceError, generate_structured
 from operator import add
@@ -316,12 +317,12 @@ def exportar_matriz_xlsx(state: State) -> dict:
 # Registos de nodos en el grafo
 # ---------------------------------------------------------------------------
 # Para cada nodo, se registra su función en el grafo, asignandole un nombre unico.
-graph.add_node("extractor_preguntas", extractor_preguntas)
-graph.add_node("convertir_documentos_markdown", convertir_documentos_markdown)
-graph.add_node("fanout_a_subagente", fanout_a_subagente)
-graph.add_node("construccion_matriz_final", construccion_matriz_final)
-graph.add_node("agregar_macrocategoria", agregar_macrocategoria)
-graph.add_node("exportar_matriz_xlsx", exportar_matriz_xlsx)
+graph.add_node("extractor_preguntas", observe_node(extractor_preguntas))
+graph.add_node("convertir_documentos_markdown", observe_node(convertir_documentos_markdown))
+graph.add_node("fanout_a_subagente", observe_node(fanout_a_subagente))
+graph.add_node("construccion_matriz_final", observe_node(construccion_matriz_final))
+graph.add_node("agregar_macrocategoria", observe_node(agregar_macrocategoria))
+graph.add_node("exportar_matriz_xlsx", observe_node(exportar_matriz_xlsx))
 
 # ---------------------------------------------------------------------------
 # Creacion de edges

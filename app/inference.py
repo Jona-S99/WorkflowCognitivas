@@ -14,6 +14,7 @@ from langchain_core.utils.function_calling import convert_to_openai_function
 from openai import APIConnectionError, APITimeoutError, APIStatusError
 from openinference.instrumentation import suppress_tracing
 from langsmith import tracing_context
+from app.observability import DEFAULT_ENDPOINT, live_operation
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator, model_validator
 
 PROFILES = {
@@ -77,6 +78,7 @@ class ServerSettings:
     local_key: SecretStr | None = field(default=None, repr=False)
     local_url: str | None = None
     phoenix_enabled: bool = False
+    phoenix_endpoint: str = DEFAULT_ENDPOINT
 
     @classmethod
     def load(cls, env_file: str | Path = ".env", environ=None):
@@ -88,7 +90,8 @@ class ServerSettings:
             return SecretStr(value) if value else None
         url = (values.get("LOCAL_LLM_BASE_URL") or "").strip()
         return cls(key("OPENAI_API_KEY"), key("LOCAL_LLM_API_KEY"), normalize_url(url) if url else None,
-                   str(values.get("PHOENIX_ENABLED", "")).lower() in {"1", "true", "yes"})
+                   str(values.get("PHOENIX_ENABLED", "")).lower() in {"1", "true", "yes"},
+                   normalize_url((values.get("PHOENIX_COLLECTOR_ENDPOINT") or DEFAULT_ENDPOINT).strip()))
 
     def capabilities(self):
         return {"openai_key_available": bool(self.openai_key),
@@ -224,45 +227,58 @@ def generate_structured(stage: str, prompt: str, schema: type[BaseModel], contex
     message = None
     for attempt in range(3):
         try:
-            # Model/HTTP exception bodies may echo keys. Graph traces remain enabled;
-            # suppress raw model spans and callbacks at this secret-bearing boundary.
-            with suppress_tracing(), tracing_context(enabled=False), httpx.Client(
-                follow_redirects=False, trust_env=False,
-                event_hooks={"request": [lambda request: request.headers.pop("authorization", None)]}
-                if context._credential is None else {},
-            ) as transport:
-                llm = ChatOpenAI(**client_args, http_client=transport)
-                if cfg.mode == "local":
-                    # Bind the wire contract explicitly: model-name heuristics in
-                    # with_structured_output may silently fall back to tool calling.
-                    function = convert_to_openai_function(schema, strict=True)
-                    raw = llm.bind(response_format={
-                        "type": "json_schema", "json_schema": {
-                            "name": schema.__name__, "strict": True,
-                            "schema": function["parameters"],
-                        },
-                    }).invoke(prompt, config={"callbacks": []})
-                    result = None
-                else:
-                    result = llm.with_structured_output(
-                        schema, method="function_calling", include_raw=True,
-                    ).invoke(prompt, config={"callbacks": []})
-                    raw = result.get("raw")
-                metadata = getattr(raw, "response_metadata", {})
-                if metadata.get("finish_reason") == "length":
-                    raise InferenceError("Respuesta truncada. Amplía el contexto o los límites del modelo.")
-                if getattr(raw, "additional_kwargs", {}).get("refusal"):
-                    raise InferenceError("El modelo rechazó la solicitud estructurada.")
-                if result is None:
-                    result = {"parsed": json.loads(raw.content)}
-                if result.get("parsing_error") or result.get("parsed") is None:
-                    raise InferenceValidationError("Respuesta inválida o incompatible con el esquema requerido. Usa únicamente etiquetas exactas del libro; sondeos deben quedar vacíos.")
-                parsed = result["parsed"]
-                validated = schema.model_validate(parsed.model_dump() if isinstance(parsed, BaseModel) else parsed)
-                # An upstream server could echo a key even in a valid structured result.
-                if context._credential and key in validated.model_dump_json():
-                    raise InferenceError("El motor devolvió contenido no publicable. Revisa su configuración.")
-                return validated
+            with live_operation(
+                f"llm.{stage}", kind="LLM", inputs=prompt, secrets=(key,),
+                attributes={
+                    "workflow.etapa": stage, "workflow.intento": attempt + 1,
+                    "llm.model_name": getattr(cfg, f"{stage}_model"),
+                    "llm.provider": cfg.profile if cfg.mode == "local" else "openai",
+                    "llm.input_messages.0.message.role": "user",
+                    "llm.input_messages.0.message.content": prompt,
+                    "llm.invocation_parameters": {"structured_output_schema": schema.model_json_schema()},
+                },
+            ) as observation:
+                # Model/HTTP exception bodies may echo keys. Graph traces remain enabled;
+                # suppress raw model spans and callbacks at this secret-bearing boundary.
+                with suppress_tracing(), tracing_context(enabled=False), httpx.Client(
+                    follow_redirects=False, trust_env=False,
+                    event_hooks={"request": [lambda request: request.headers.pop("authorization", None)]}
+                    if context._credential is None else {},
+                ) as transport:
+                    llm = ChatOpenAI(**client_args, http_client=transport)
+                    if cfg.mode == "local":
+                        # Bind the wire contract explicitly: model-name heuristics in
+                        # with_structured_output may silently fall back to tool calling.
+                        function = convert_to_openai_function(schema, strict=True)
+                        raw = llm.bind(response_format={
+                            "type": "json_schema", "json_schema": {
+                                "name": schema.__name__, "strict": True,
+                                "schema": function["parameters"],
+                            },
+                        }).invoke(prompt, config={"callbacks": []})
+                        result = None
+                    else:
+                        result = llm.with_structured_output(
+                            schema, method="function_calling", include_raw=True,
+                        ).invoke(prompt, config={"callbacks": []})
+                        raw = result.get("raw")
+                    observation.response(raw)
+                    metadata = getattr(raw, "response_metadata", {})
+                    if metadata.get("finish_reason") == "length":
+                        raise InferenceError("Respuesta truncada. Amplía el contexto o los límites del modelo.")
+                    if getattr(raw, "additional_kwargs", {}).get("refusal"):
+                        raise InferenceError("El modelo rechazó la solicitud estructurada.")
+                    if result is None:
+                        result = {"parsed": json.loads(raw.content)}
+                    if result.get("parsing_error") or result.get("parsed") is None:
+                        raise InferenceValidationError("Respuesta inválida o incompatible con el esquema requerido. Usa únicamente etiquetas exactas del libro; sondeos deben quedar vacíos.")
+                    parsed = result["parsed"]
+                    validated = schema.model_validate(parsed.model_dump() if isinstance(parsed, BaseModel) else parsed)
+                    # An upstream server could echo a key even in a valid structured result.
+                    if context._credential and key in validated.model_dump_json():
+                        raise InferenceError("El motor devolvió contenido no publicable. Revisa su configuración.")
+                    observation.output(validated.model_dump())
+                    return validated
         except InferenceValidationError:
             raise
         except (ValidationError, json.JSONDecodeError):

@@ -419,7 +419,7 @@ class TraceTests(unittest.TestCase):
                                      for i in range(1, 6)],
         )
         try:
-            with patch.dict('sys.modules', {'app.workflow.convert_docling': converter}), patch('app.inference.httpx.Client', transport), tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()) as output:
+            with patch.dict('sys.modules', {'app.workflow.convert_docling': converter}), patch('app.inference.httpx.Client', transport), patch('app.observability.trace.get_tracer', return_value=provider.get_tracer('test-live-graph')), tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()) as output:
                 original_path = Path
                 def redirected(value):
                     return original_path(directory) if value == 'matriz_vaciado' else original_path(value)
@@ -435,6 +435,8 @@ class TraceTests(unittest.TestCase):
             self.assertEqual(len(result['revision_matriz']['rows']), 5)
             self.assertEqual(len({span.context.trace_id for span in spans}), 1)
             self.assertTrue(any('codificacion_cognitivas' in span.name for span in spans))
+            self.assertTrue(any(span.name == 'llm.coding' for span in spans))
+            self.assertTrue(any(span.name == 'nodo.codificacion_cognitivas.inicio' for span in spans))
         finally:
             instrumentor.uninstrument()
             provider.shutdown()

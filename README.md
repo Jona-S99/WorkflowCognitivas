@@ -62,7 +62,11 @@ Si quieres ver trazas con Phoenix, puedes levantarlo con:
 bash observabilidad/start_phoenix.sh
 ```
 
-Activa `PHOENIX_ENABLED=true` en el entorno o `.env` y reinicia FastAPI para enviar trazas a `http://localhost:6006/v1/traces`. La inicialización ocurre una vez al arrancar. Las trazas del grafo conservan la relación entre bloques; las llamadas internas al modelo se excluyen de las trazas para evitar publicar credenciales o cuerpos de error del proveedor.
+Activa `PHOENIX_ENABLED=true` en el entorno o `.env` y reinicia FastAPI. Sin Docker, el destino predeterminado es `http://localhost:6006/v1/traces`; puedes cambiarlo con `PHOENIX_COLLECTOR_ENDPOINT`. En Docker Compose, el destino predeterminado es `http://host.docker.internal:6006/v1/traces`, para llegar al Phoenix del host. No se modifica tu `.env` automáticamente.
+
+En Phoenix abre el proyecto **CodificacionCognitivas**, muestra **todos los spans** y mantén activa la actualización de la vista. Un filtro de solo raíces puede ocultar el trabajo en curso, porque el span raíz termina al finalizar la entrevista. La app exporta cada span al cerrarlo (`batch=False`), sin esperar a que termine el grafo. Además, cada nodo y cada intento de inferencia emiten un span corto `.inicio` con su entrada y un span `.esperando` cada 5 segundos con `workflow.elapsed_seconds`. Estas señales comparten la traza de su operación y permiten ver qué sigue abierto; indican que el proceso espera, no que el motor haya generado nuevos tokens. La llegada al navegador depende también de la ingestión y actualización de Phoenix.
+
+Los spans `nodo.*` muestran entradas, salidas y duración de los nodos; los spans `llm.extraction`, `llm.coding` y `llm.review` muestran el prompt enviado, esquema de salida, modelo, intento, respuesta, `finish_reason` y tokens cuando el motor los informa. La respuesta completa aparece cuando finaliza esa llamada, sin esperar a las demás; no se transmite token por token. Las llamadas automáticas del SDK permanecen excluidas: las trazas manuales ocultan la credencial activa y no registran cuerpos de excepciones HTTP. Los fallos de inicialización generan una advertencia fija en el log del servidor. Al cerrar FastAPI se vacían las trazas pendientes.
 
 ## Estructura general del proyecto
 
