@@ -12,12 +12,14 @@ from pathlib import Path
 from typing import TypedDict, Annotated, NotRequired
 from langgraph.graph import StateGraph, START, END
 from langgraph.runtime import Runtime
+from app.observability import observe_node
 from langchain_core.runnables import RunnableConfig
 from app.inference import InferenceContext, InferenceError, generate_structured
 from operator import add
 import polars as pl
 
-from app.workflow.pydantic_models import PautaOrdenada
+from app.workflow.interview_table import AppliedRow
+from app.workflow.question_extraction import ExtractionState, ReferenciaExtraccion, extract_questions
 from app.codebook import validate_rows
 from app.workflow.sub_agent import sub_graph_compiled
 
@@ -34,6 +36,8 @@ class State(TypedDict):
     document_name: NotRequired[str]
     csv_text: str
     md_text: str
+    filas_aplicadas: NotRequired[list[AppliedRow]]
+    extraccion_resumen: NotRequired[dict]
     bloque_preguntas: NotRequired[dict]
     contexto_estudio: str
     matriz_vaciado_final: Annotated[list[dict], add]
@@ -54,144 +58,33 @@ def convertir_documentos_markdown(state: State) -> dict:
     Ejecuta la conversión de documentos crudos (PDF/DOC/DOCX) a markdown.
     Este nodo opera por efecto lateral escribiendo archivos en `app/docs/markdown`.
     """
-    from app.workflow.convert_docling import convertir_documento, convertir_entrevistas
+    from app.workflow.convert_docling import convertir_documento_estructurado, convertir_entrevistas
     document_path = state.get("document_path")
     if document_path:
         nombre_documento = Path(document_path).stem
-        contenido_md = convertir_documento(document_path, state.get("markdown_dir"))
-        return {"md_text": contenido_md, "document_name": nombre_documento}
+        contenido_md, rows = convertir_documento_estructurado(document_path, state.get("markdown_dir"))
+        return {"md_text": contenido_md, "filas_aplicadas": rows, "document_name": nombre_documento}
 
     convertir_entrevistas()
     return {}
 
 
 # Nodo 1: Extracción de preguntas y sondeos desde la transcripción
-def extractor_preguntas(state: State, runtime: Runtime[InferenceContext]) -> dict:
-    """
-    LLM1:\n
-    Lee la transcripción MD y la pauta CSV.
-    Extrae para cada bloque: las preguntas evaluadas y sus sondeos,
-    con el wording oficial y la interacción completa de la transcripción.
-    """
-
-    csv_text = state["csv_text"]
-    md_text = state["md_text"]
-
-    prompt = f"""
-# Rol
-
-Eres un extractor estricto de información desde transcripciones de entrevistas cognitivas.
-
-# Objetivo
-
-Lee el CSV y el MARKDOWN. Devuelve solo los bloques realmente aplicados en la transcripción.
-El CSV solo define ids válidos, orden y agrupación.  
-El MARKDOWN ya fue validado y filtrado por la columna Aplicada: contiene exclusivamente
-las filas marcadas con 1, con su pregunta y transcripción completas, en el orden original.
-Cada bloque «Fila aplicada» corresponde a una fila independiente. No vuelvas a interpretar
-marcas ni exijas la presencia de la pregunta evaluada para incluir un sondeo aplicado.
-El MARKDOWN es la única fuente de verdad para decidir qué fue aplicado.
-Conserva la interacción completa, incluidos turnos, aclaraciones y saltos de línea.
-
-# Normalización
-
-Para buscar ids en el Markdown, considera equivalentes:
-
-- `EC_y29_10b_1`
-- `EC\\_y29\\_10b\\_1`
-
-Es decir, interpreta temporalmente `\\_` como `_` solo para búsqueda.
-En la salida, devuelve siempre el id exactamente como aparece en el CSV.
-
-# Formato de salida
-
-Devuelve exclusivamente JSON válido con esta estructura:
-
-{{
-  "grupos": [
-    {{
-      "evaluadas": [
-        {{
-          "id": "...",
-          "pregunta_evaluada": "...",
-          "interaccion_textual": "..."
-        }}
-      ],
-      "sondeos": [
-        {{
-          "id": "...",
-          "pregunta_sondeo": "...",
-          "interaccion_textual": "..."
-        }}
-      ]
-    }}
-  ]
-}}
-
-# Reglas obligatorias
-
-1. Recorre el CSV fila por fila y conserva exactamente su orden.
-2. Dentro de cada fila, conserva el orden de ids en `evaluadas` y `sondeos`.
-3. Incluye solo ids del CSV que aparezcan realmente en el Markdown.
-4. Un id se incluye solo si tiene pregunta y transcripción/interacción textual asociada.
-5. Si un id está en el CSV pero no aparece aplicado en el Markdown, omítelo.
-6. Si una fila completa no tiene ningún id aplicado, omite el grupo completo.
-7. Si una fila está parcialmente aplicada, incluye solo los ids aplicados.
-8. No inventes preguntas, sondeos ni interacciones.
-9. No infieras contenido ausente.
-10. No cambies ids.
-11. No incluyas preguntas del Markdown que no estén en el CSV.
-12. No devuelvas objetos incompletos.
-13. No devuelvas campos vacíos.
-14. No uses markdown ni bloques de código en la respuesta final.
-15. Devuelve solo JSON válido.
-
-# Regla crítica
-
-Está prohibido devolver objetos con strings vacíos.
-
-Incorrecto:
-
-{{
-  "id": "EC_e4a_fb_0",
-  "pregunta_sondeo": "",
-  "interaccion_textual": ""
-}}
-
-Si no puedes completar todos los campos con texto extraído del Markdown, omite ese objeto.
-
-# Extracción
-
-Para ids en `evaluadas`, devuelve:
-
-- `id`
-- `pregunta_evaluada`
-- `interaccion_textual`
-
-Para ids en `sondeos`, devuelve:
-
-- `id`
-- `pregunta_sondeo`
-- `interaccion_textual`
-
-# Casos especiales
-
-Si una pregunta evaluada aparece aplicada pero sus sondeos no, devuelve el grupo con `sondeos: []`
-Si un sondeo aparece aplicado pero la evaluada de esa fila no, devuelve el grupo con `evaluadas: []`.
-Si `evaluadas` y `sondeos` quedarían vacíos, omite el grupo.
-
-
-# CSV
-
-{csv_text}
-
-# MARKDOWN
-
-{md_text}
-"""
-
-    resultado = generate_structured("extraction", prompt, PautaOrdenada, runtime.context)
-    return {"bloque_preguntas": resultado.model_dump()}
+def extractor_preguntas(state: ExtractionState, runtime: Runtime[InferenceContext]) -> dict:
+    """Resolve source IDs in Python; ask the LLM only for ambiguous references."""
+    blocks, summary = extract_questions(
+        state["csv_text"], state.get("filas_aplicadas", []),
+        lambda prompt: generate_structured("extraction", prompt, ReferenciaExtraccion, runtime.context),
+    )
+    from app.api.runtime import append_workflow_log
+    append_workflow_log(
+        f"Extracción híbrida: filas={summary['filas_aplicadas']}; "
+        f"Python={summary['resueltas_python']}; consultas LLM={summary['consultas_llm']}; "
+        f"fuera de pauta={summary['fuera_pauta']}; grupos={summary['grupos']}."
+    )
+    if summary["referencias_fuera_pauta"]:
+        append_workflow_log("Filas fuera de pauta: " + ", ".join(summary["referencias_fuera_pauta"]))
+    return {"bloque_preguntas": blocks, "extraccion_resumen": summary}
 
 
 def fanout_a_subagente(state: State, config: RunnableConfig, runtime: Runtime[InferenceContext]):
@@ -424,12 +317,12 @@ def exportar_matriz_xlsx(state: State) -> dict:
 # Registos de nodos en el grafo
 # ---------------------------------------------------------------------------
 # Para cada nodo, se registra su función en el grafo, asignandole un nombre unico.
-graph.add_node("extractor_preguntas", extractor_preguntas)
-graph.add_node("convertir_documentos_markdown", convertir_documentos_markdown)
-graph.add_node("fanout_a_subagente", fanout_a_subagente)
-graph.add_node("construccion_matriz_final", construccion_matriz_final)
-graph.add_node("agregar_macrocategoria", agregar_macrocategoria)
-graph.add_node("exportar_matriz_xlsx", exportar_matriz_xlsx)
+graph.add_node("extractor_preguntas", observe_node(extractor_preguntas))
+graph.add_node("convertir_documentos_markdown", observe_node(convertir_documentos_markdown))
+graph.add_node("fanout_a_subagente", observe_node(fanout_a_subagente))
+graph.add_node("construccion_matriz_final", observe_node(construccion_matriz_final))
+graph.add_node("agregar_macrocategoria", observe_node(agregar_macrocategoria))
+graph.add_node("exportar_matriz_xlsx", observe_node(exportar_matriz_xlsx))
 
 # ---------------------------------------------------------------------------
 # Creacion de edges

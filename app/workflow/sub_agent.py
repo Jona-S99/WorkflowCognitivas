@@ -9,6 +9,7 @@
 # ---------------------------------------------------------------------------
 from typing import TypedDict
 from langgraph.runtime import Runtime
+from app.observability import observe_node
 from app.inference import InferenceContext, InferenceError, InferenceValidationError, generate_structured
 from app.codebook import prompt_book, coding_schema, validate_rows
 from langgraph.graph import StateGraph, START, END
@@ -253,9 +254,9 @@ def matriz_final(state: BlockState) -> dict:
 # ---------------------------------------------------------------------------
 # Registos de nodos del subgrafo
 # ---------------------------------------------------------------------------
-sub_graph.add_node("codificacion_cognitivas", codificacion_cognitivas)
-sub_graph.add_node("revision_codificacion", revision_codificacion)
-sub_graph.add_node("matriz_final", matriz_final)
+sub_graph.add_node("codificacion_cognitivas", observe_node(codificacion_cognitivas))
+sub_graph.add_node("revision_codificacion", observe_node(revision_codificacion))
+sub_graph.add_node("matriz_final", observe_node(matriz_final))
 
 # ---------------------------------------------------------------------------
 # Creacion de edges del subgrafo

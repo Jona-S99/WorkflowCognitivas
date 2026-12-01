@@ -13,9 +13,13 @@ async def lifespan(app: FastAPI):
     from app.database import init_database
     init_database()
     app.state.inference_settings = ServerSettings.load()
-    from app.observability import configure_observability
-    configure_observability(app.state.inference_settings.phoenix_enabled)
-    yield
+    from app.observability import configure_observability, shutdown_observability
+    provider = configure_observability(app.state.inference_settings.phoenix_enabled,
+                                       app.state.inference_settings.phoenix_endpoint)
+    try:
+        yield
+    finally:
+        shutdown_observability(provider)
 
 
 app = FastAPI(title="Agente EC", lifespan=lifespan)

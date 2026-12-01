@@ -8,12 +8,19 @@ import tempfile
 import unicodedata
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
+from typing import TypedDict
 
 from app.inference import InferenceError
 
 
 class InterviewValidationError(InferenceError):
     """Safe, actionable input errors published in the existing per-file status."""
+
+
+class AppliedRow(TypedDict):
+    fila_ref: str
+    pregunta: str
+    transcripcion: str
 
 
 @dataclass
@@ -174,7 +181,7 @@ def header_columns(row):
     return None
 
 
-def filtered_markdown(tables, filename):
+def filtered_rows(tables, filename) -> list[AppliedRow]:
     candidates = []
     problems = []
     selected = []
@@ -237,17 +244,30 @@ def filtered_markdown(tables, filename):
                 if not transcription.text.strip():
                     problems.append(f'{location}: 1 sin transcripción; completa Transcripción.')
                 if question.text.strip() and transcription.text.strip():
-                    selected.append((question.text, transcription.text))
+                    selected.append(AppliedRow(
+                        fila_ref=f'tabla_{ti}_fila_{ri + 1}',
+                        pregunta=question.text, transcripcion=transcription.text,
+                    ))
     if not selected:
         problems.append('no hay filas marcadas con 1 que tengan pregunta y transcripción completas.')
     if problems:
         raise InterviewValidationError(f'{filename}: corrige la tabla de entrevista:\n' + '\n'.join(f'- {problem}' for problem in problems))
-    # Free-form blocks preserve pipes, line breaks and the entire interaction verbatim.
-    return '\n\n'.join(f'## Fila aplicada {i}\n\n### Pregunta\n{q}\n\n### Transcripción\n{t}'
-                       for i, (q, t) in enumerate(selected, 1)) + '\n'
+    return selected
 
 
-def interview_markdown(path):
+def rows_markdown(rows: list[AppliedRow]) -> str:
+    # Render from structured rows; never parse this Markdown back into evidence.
+    return '\n\n'.join(
+        f'## Fila aplicada {i}\n\n### Pregunta\n{row["pregunta"]}\n\n### Transcripción\n{row["transcripcion"]}'
+        for i, row in enumerate(rows, 1)
+    ) + '\n'
+
+
+def filtered_markdown(tables, filename):
+    return rows_markdown(filtered_rows(tables, filename))
+
+
+def interview_rows(path) -> list[AppliedRow]:
     path = Path(path)
     readers = {'.docx': read_docx, '.doc': read_doc, '.pdf': read_pdf}
     try:
@@ -270,4 +290,8 @@ def interview_markdown(path):
         raise
     except Exception:
         raise InterviewValidationError(f'{path.name}: no se pudo reconstruir la tabla {path.suffix.upper()}; no es posible asociar sus celdas con seguridad. Revisa el archivo o guárdalo como DOCX con Aplicada, Pregunta y Transcripción.') from None
-    return filtered_markdown(tables, path.name)
+    return filtered_rows(tables, path.name)
+
+
+def interview_markdown(path):
+    return rows_markdown(interview_rows(path))

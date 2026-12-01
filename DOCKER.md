@@ -104,6 +104,23 @@ Para llama.cpp cambia el puerto, por ejemplo a `8080`; para oMLX usa el puerto e
 
 Compose ya incluye `host.docker.internal:host-gateway` para acceder al host en Linux. El motor debe escuchar en una interfaz accesible desde Docker, y el firewall debe permitir esa conexión. Un servicio que escucha únicamente en `127.0.0.1` puede no ser accesible desde el contenedor. Configura el motor y restringe su acceso a los equipos que lo necesiten.
 
+### Ver el proceso en Phoenix
+
+Arranca Phoenix en el equipo anfitrión:
+
+```bash
+bash observabilidad/start_phoenix.sh
+```
+
+En el `.env` de esta Mac activa la observabilidad:
+
+```dotenv
+PHOENIX_ENABLED=true
+PHOENIX_COLLECTOR_ENDPOINT=http://host.docker.internal:6006/v1/traces
+```
+
+Reconstruye la app tras actualizar el código con `docker compose up -d --build --wait`. Abre `http://localhost:6006`, entra en **CodificacionCognitivas** y muestra todos los spans. Los nodos de LangGraph agrupan sus llamadas al modelo; cada span aparece al finalizar la operación, con su duración, entrada y salida. Evita filtrar solo spans raíz para ver los nodos ya terminados mientras continúa la entrevista. Si Phoenix está en otro equipo, usa su endpoint accesible en `PHOENIX_COLLECTOR_ENDPOINT`.
+
 ## 6. Comandos habituales
 
 ```console
