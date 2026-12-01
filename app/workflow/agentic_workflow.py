@@ -86,7 +86,12 @@ Eres un extractor estricto de información desde transcripciones de entrevistas 
 
 Lee el CSV y el MARKDOWN. Devuelve solo los bloques realmente aplicados en la transcripción.
 El CSV solo define ids válidos, orden y agrupación.  
+El MARKDOWN ya fue validado y filtrado por la columna Aplicada: contiene exclusivamente
+las filas marcadas con 1, con su pregunta y transcripción completas, en el orden original.
+Cada bloque «Fila aplicada» corresponde a una fila independiente. No vuelvas a interpretar
+marcas ni exijas la presencia de la pregunta evaluada para incluir un sondeo aplicado.
 El MARKDOWN es la única fuente de verdad para decidir qué fue aplicado.
+Conserva la interacción completa, incluidos turnos, aclaraciones y saltos de línea.
 
 # Normalización
 

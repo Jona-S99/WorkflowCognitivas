@@ -18,6 +18,18 @@ La lógica principal vive en `app/workflow/` y el frontend en `app/templates/` y
 
 ## Cómo se ejecuta
 
+### Instalación con Docker en otro equipo
+
+Consulta [DOCKER.md](DOCKER.md) para instalar con Docker Compose, configurar OpenAI o un motor local, conservar proyectos y trasladar respaldos entre equipos. El repositorio incluye `Dockerfile`, `compose.yaml` y `.dockerignore`.
+
+Con Docker iniciado y `.env` configurado:
+
+```bash
+docker compose up -d --build --wait
+```
+
+Abre `http://localhost:8001`. No necesitas instalar Python ni `uv` en el equipo anfitrión.
+
 ### Requisitos
 
 - Python 3.13
@@ -34,13 +46,13 @@ uv sync
 ### Levantar la aplicación
 
 ```bash
-uv run uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload --port 8001
 ```
 
 Luego abre:
 
-- `http://127.0.0.1:8000/` para la página principal
-- `http://127.0.0.1:8000/projects` para crear o abrir un proyecto y acceder a su configuración
+- `http://127.0.0.1:8001/` para la página principal
+- `http://127.0.0.1:8001/projects` para crear o abrir un proyecto y acceder a su configuración
 
 ### Observabilidad opcional
 
@@ -80,6 +92,10 @@ data/
 
 En `/projects` puedes crear y abrir estudios. Cada proyecto conserva su nombre, descripción, contexto e insumos. El contexto se guarda automáticamente; si falla, aparece un mensaje con la opción de reintentar. El historial permite consultar el estado de ejecuciones anteriores y descargar sus matrices. La configuración capturada en una ejecución, sus logs, los resultados estructurados y el Markdown se conservan en SQLite. Las preferencias del próximo trabajo siguen en el navegador y las credenciales permanecen en memoria.
 
+Antes de extraer, cada entrevista debe contener una tabla con los encabezados **Aplicada**, **Pregunta** y **Transcripción** (puede haber tablas de metadatos antes). Solo se envían al extractor las filas con `1` en Aplicada, quitando únicamente espacios exteriores de la marca. Una celda vacía excluye la fila; cualquier otra marca es inválida. Se conservan completas la pregunta y la interacción de cada fila aplicada, en su orden original, sin modificar el documento original. Se excluyen los títulos de módulo y «Observaciones finales»; un sondeo aplicado puede procesarse aunque su pregunta evaluada no lo esté. La pauta CSV sigue definiendo identificadores, orden y grupos.
+
+La validación reúne los problemas por archivo e indica tabla, fila e identificador cuando está disponible: transcripción sin `1`, marca inválida, `1` sin pregunta o transcripción, ausencia de tabla o de filas aplicadas y celdas ambiguas. La entrevista afectada queda con error en el estado y el registro; las demás continúan. No se admite el procesamiento de documentos sin Aplicada. DOCX se lee directamente; DOC requiere LibreOffice (`soffice`/`libreoffice`) o `textutil` en macOS, trabajando sobre una copia temporal; PDF usa la reconstrucción de celdas de Docling. Si la conversión no conserva una estructura fiable, se solicita corregir el archivo o usar DOCX. En PDF deben repetirse los tres encabezados en las tablas que continúan en otra página.
+
 Las transcripciones se organizan en **Pendientes** y **Codificadas**, con búsqueda por nombre y páginas de 20 entrevistas. «Codificar pendientes» procesa únicamente entrevistas nuevas, fallidas o interrumpidas; las completadas permanecen disponibles con su último resultado válido. En Codificadas puedes seleccionar entrevistas para volver a codificarlas con los insumos actuales. La selección persiste al buscar o cambiar de página y se limpia al cambiar de pestaña o iniciar el trabajo. Si una recodificación falla, la entrevista vuelve a Pendientes y conserva el resultado válido anterior. Cambiar la pauta, el contexto o el libro de códigos no recodifica automáticamente las entrevistas.
 
 `POST /workflow/start` acepta `mode: "pending"` (predeterminado) o `mode: "selected"` con `document_ids`. El servidor resuelve las pendientes y valida toda la selección antes de crear la ejecución. `GET /upload/state` incluye estados, contadores y enlaces al último resultado. Los proyectos anteriores se clasifican a partir de sus ejecuciones y resultados existentes, sin migración adicional.
@@ -95,7 +111,7 @@ Usa una sola instancia de Uvicorn, con un solo worker. El coordinador admite una
 Para elegir otra carpeta, define `WORKFLOW_DATA_DIR` **en el entorno del proceso**, antes de iniciar la app:
 
 ```bash
-WORKFLOW_DATA_DIR=/ruta/datos uv run uvicorn app.main:app --reload
+WORKFLOW_DATA_DIR=/ruta/datos uv run uvicorn app.main:app --reload --port 8001
 ```
 
 Los registros contienen rutas absolutas a los archivos: restaura las copias en la misma ubicación. Para respaldar todo el trabajo, detén la aplicación y copia la carpeta de datos completa, incluyendo los archivos binarios. `data/` está excluida de Git.
@@ -194,7 +210,7 @@ Para claves web, agrega `api_key` al cuerpo, fuera de `inference`. Se ignora si 
 
 `localhost` dentro de un contenedor identifica al contenedor, no a tu equipo. Para un motor en el host, Docker Desktop suele permitir `http://host.docker.internal:11434/v1`; en Linux configura el acceso al host (por ejemplo, `host.docker.internal:host-gateway`) o usa el nombre del servicio si el motor comparte una red Docker. Configura tanto la URL administrada como la seleccionada en la pantalla para que coincidan cuando quieras usar la clave local del servidor.
 
-Esta entrega no construye el despliegue Docker, autenticación de usuarios, fragmentación automática de entrevistas largas ni mezclas local/nube por etapa. Un despliegue compartido debe usar HTTPS y el control de acceso del entorno del equipo.
+El despliegue Docker se describe en [DOCKER.md](DOCKER.md). La app no incorpora autenticación de usuarios, fragmentación automática de entrevistas largas ni mezclas local/nube por etapa. Un despliegue compartido debe usar HTTPS y el control de acceso del entorno del equipo.
 
 ## Verificación
 

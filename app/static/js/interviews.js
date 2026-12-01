@@ -75,7 +75,7 @@ function renderInterviews() {
     content.append(name, state);
     if (doc.error) {
       const error = document.createElement('p');
-      error.className = 'small text-danger mb-1';
+      error.className = 'small text-danger mb-1 interview-error';
       error.textContent = doc.error;
       content.append(error);
     }

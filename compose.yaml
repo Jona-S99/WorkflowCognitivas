@@ -1,0 +1,27 @@
+name: workflowcognitivas
+
+services:
+  app:
+    image: workflowcognitivas:local
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${APP_PORT:-8001}:8000"
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LOCAL_LLM_BASE_URL: ${LOCAL_LLM_BASE_URL:-}
+      LOCAL_LLM_API_KEY: ${LOCAL_LLM_API_KEY:-}
+      PHOENIX_ENABLED: "false"
+      WORKFLOW_DATA_DIR: /app/data
+    volumes:
+      - workflow-data:/app/data
+      - model-cache:/home/app/.cache
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 30s
+
+volumes:
+  workflow-data:
+    name: workflow-cognitivas_workflow-data
+  model-cache:
+    name: workflow-cognitivas_model-cache
