@@ -251,5 +251,6 @@ $RECYCLE.BIN/
 
 /matriz_vaciado
 docs/
+/test-files/
 # Local persistent projects and database
 /data/

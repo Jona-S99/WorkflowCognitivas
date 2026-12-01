@@ -138,3 +138,11 @@
   .config-page .inference-server-heading { margin-bottom: 1.25rem; }
   .config-page .inference-server .inference-connection-test { align-items: stretch; gap: .65rem; }
 }
+
+/* Preserve the row-by-row detail of interview validation errors. */
+.interview-error,
+#coding-progress-log li,
+#coding-events-log li {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
