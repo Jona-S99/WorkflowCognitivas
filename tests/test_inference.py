@@ -19,14 +19,15 @@ from pydantic import SecretStr, ValidationError
 from app.inference import (InferenceConfig, InferenceContext, InferenceError,
                            ServerSettings, generate_structured, normalize_url,
                            resolve_context, list_local_models, test_inference as probe)
-from app.workflow.pydantic_models import PautaOrdenada, MatrizVaciadoRaw, RevisionCodificacion
+from app.workflow.pydantic_models import MatrizVaciadoRaw, RevisionCodificacion
+from app.workflow.question_extraction import ReferenciaExtraccion
 
 from app.codebook import default_catalog
 
 GROUP = {"evaluadas": [{"id": "P1", "pregunta_evaluada": "Pregunta", "interaccion_textual": "Respuesta"}], "sondeos": []}
 ROW = {"id": "P1", "tipo": "evaluada", "pregunta": "Pregunta", "codigo": "Responde correctamente", "comentario_pregunta": "Correcta", "extracto_1": "Respuesta", "extracto_2": "", "extracto_3": "", "reflexion_codigo": "Sin dificultad"}
 REVIEW = {"score": 1.0, "revision": False, "comentarios_revision": "Correcto", "warning": False}
-SAMPLES = {PautaOrdenada: {"grupos": [GROUP]}, MatrizVaciadoRaw: {"filas": [ROW]}, RevisionCodificacion: REVIEW}
+SAMPLES = {ReferenciaExtraccion: {"fila_ref": "tabla_1_fila_2", "estado": "asociada", "pauta_ref": "pauta_1"}, MatrizVaciadoRaw: {"filas": [ROW]}, RevisionCodificacion: REVIEW}
 
 
 def local(**kwargs):
@@ -402,20 +403,28 @@ class TraceTests(unittest.TestCase):
         def handle(request):
             payload = json.loads(request.content)
             name = payload['response_format']['json_schema']['name']
-            sample = {'PautaOrdenada': {'grupos':[GROUP]*5}, 'MatrizCatalogo':{'filas':[ROW]}, 'RevisionCodificacion': REVIEW}[name]
+            if name == 'ReferenciaExtraccion':
+                data = json.loads(payload['messages'][-1]['content'].split('\n', 1)[1])
+                ref = data['fila']['fila_ref']
+                sample = dict(fila_ref=ref, estado='asociada', pauta_ref=f'pauta_{ref}')
+            else:
+                sample = {'MatrizCatalogo':{'filas':[ROW]}, 'RevisionCodificacion': REVIEW}[name]
             return httpx.Response(200,json={'id':'test','object':'chat.completion','created':1,'model':'test','choices':[{'index':0,'finish_reason':'stop','message':{'role':'assistant','content':json.dumps(sample)}}]})
         class transport(original_client):
             def __init__(self, **kwargs):
                 super().__init__(transport=httpx.MockTransport(handle), **kwargs)
         converter = MagicMock()
-        converter.convertir_documento.return_value = 'Synthetic transcript'
+        converter.convertir_documento_estructurado.return_value = (
+            'Synthetic transcript', [dict(fila_ref=str(i), pregunta='Pregunta', transcripcion='Respuesta')
+                                     for i in range(1, 6)],
+        )
         try:
             with patch.dict('sys.modules', {'app.workflow.convert_docling': converter}), patch('app.inference.httpx.Client', transport), tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()) as output:
                 original_path = Path
                 def redirected(value):
                     return original_path(directory) if value == 'matriz_vaciado' else original_path(value)
                 with patch('app.workflow.agentic_workflow.Path', side_effect=redirected):
-                    result = agentic_workflow.workflow_app.invoke({'codebook': default_catalog(), 'document_path':'synthetic.docx','csv_text':'P1','md_text':'','contexto_estudio':'Synthetic','matriz_vaciado_final':[],'revision_matriz':{}}, context=ctx)
+                    result = agentic_workflow.workflow_app.invoke({'codebook': default_catalog(), 'document_path':'synthetic.docx','csv_text':'evaluadas;sondeos\n' + 'P1;\n'*5,'md_text':'','contexto_estudio':'Synthetic','matriz_vaciado_final':[],'revision_matriz':{}}, context=ctx)
                 self.assertTrue((Path(directory)/'synthetic.xlsx').exists())
                 self.assertNotIn(secret, output.getvalue())
             spans = exporter.get_finished_spans()

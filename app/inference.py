@@ -278,9 +278,10 @@ def generate_structured(stage: str, prompt: str, schema: type[BaseModel], contex
 
 
 def test_inference(context: InferenceContext):
-    from app.workflow.pydantic_models import PautaOrdenada, MatrizVaciadoRaw, RevisionCodificacion
+    from app.workflow.pydantic_models import MatrizVaciadoRaw, RevisionCodificacion
+    from app.workflow.question_extraction import ReferenciaExtraccion
     samples = {
-        "extraction": (PautaOrdenada, {"grupos": [{"evaluadas": [{"id": "P1", "pregunta_evaluada": "¿Cómo estás?", "interaccion_textual": "Bien."}], "sondeos": []}]}),
+        "extraction": (ReferenciaExtraccion, {"fila_ref": "tabla_1_fila_2", "estado": "asociada", "pauta_ref": "pauta_1"}),
         "coding": (MatrizVaciadoRaw, {"filas": [{"id": "P1", "tipo": "evaluada", "pregunta": "¿Cómo estás?", "codigo": "Responde correctamente", "comentario_pregunta": "Sin dificultad.", "extracto_1": "Bien.", "extracto_2": "", "extracto_3": "", "reflexion_codigo": "Respuesta directa."}]}),
         "review": (RevisionCodificacion, {"score": 1.0, "revision": False, "comentarios_revision": "Correcto.", "warning": False}),
     }
