@@ -57,7 +57,7 @@ class StorageFixture(unittest.TestCase):
 
     def start(self, project):
         with patch('app.api.routes.workflow.threading.Thread') as thread:
-            response = self.client.post('/workflow/start', json={'project_id': project, 'contexto_estudio': 'Contexto persistido', 'inference': {'mode': 'local', 'authentication': 'api_key'}, 'api_key': 'never-store-this-key'})
+            response = self.client.post('/workflow/start', json={'project_id': project, 'contexto_estudio': 'Contexto persistido', 'inference': {'mode': 'local', 'authentication': 'api_key', **{f'{stage}_model': 'synthetic' for stage in ('extraction', 'coding', 'review')}}, 'api_key': 'never-store-this-key'})
         self.assertTrue(response.json()['success'], response.text)
         return response.json()['job_id'], thread.call_args.kwargs['args']
 
@@ -267,7 +267,7 @@ class ProgressiveCodingTests(StorageFixture):
     def request_start(self, **kwargs):
         with patch('app.api.routes.workflow.threading.Thread'):
             return self.client.post('/workflow/start', json={
-                'project_id': self.a, 'contexto_estudio': 'Estudio', 'inference': {'mode': 'local', 'authentication': 'api_key'}, 'api_key': 'test-only', **kwargs}).json()
+                'project_id': self.a, 'contexto_estudio': 'Estudio', 'inference': {'mode': 'local', 'authentication': 'api_key', **{f'{stage}_model': 'synthetic' for stage in ('extraction', 'coding', 'review')}}, 'api_key': 'test-only', **kwargs}).json()
 
     def finish(self, job_id, fail_ids=()):
         with self.Session.begin() as db:

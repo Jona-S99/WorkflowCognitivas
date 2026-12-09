@@ -2,7 +2,8 @@
 # los outputs de los LLMs
 
 from pydantic import BaseModel, Field, model_validator
-from typing import Any, List, Literal
+from typing import Any, ClassVar, List, Literal
+from app.coding_policy import CodingPolicy
 import re
 
 
@@ -164,15 +165,13 @@ class FilaCodificacion(BaseModel):
 
 
 class MatrizVaciadoRaw(BaseModel):
+    coding_policy: ClassVar[CodingPolicy] = CodingPolicy()
     filas: List[FilaCodificacion] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validar_reglas(self):
         for f in self.filas:
-            if f.tipo == "sondeo" and f.codigo != "":
-                raise ValueError("En sondeo, codigo debe ser ''.")
-            if f.tipo == "evaluada" and f.codigo == "":
-                raise ValueError("En evaluada, codigo no puede estar vacío.")
+            self.coding_policy.validate_code(f.tipo, f.codigo)
         return self
 
 

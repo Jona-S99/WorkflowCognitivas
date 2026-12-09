@@ -21,6 +21,7 @@ import polars as pl
 from app.workflow.interview_table import AppliedRow
 from app.workflow.question_extraction import ExtractionState, ReferenciaExtraccion, extract_questions
 from app.codebook import validate_rows
+from app.coding_policy import resolve_policy
 from app.workflow.sub_agent import sub_graph_compiled
 
 
@@ -30,6 +31,7 @@ from app.workflow.sub_agent import sub_graph_compiled
 # Defino el estado global
 class State(TypedDict):
     codebook: list[dict]
+    coding_policy: NotRequired[dict]
     output_dir: NotRequired[str]
     markdown_dir: NotRequired[str]
     document_path: NotRequired[str]
@@ -95,6 +97,7 @@ def fanout_a_subagente(state: State, config: RunnableConfig, runtime: Runtime[In
     tasks = [{
         "bloque": bloque,
         "codebook": state["codebook"],
+        "coding_policy": resolve_policy(state.get("coding_policy")).model_dump(),
         "contexto_estudio_sub": state.get("contexto_estudio", ""),
         "intentos": 0, "matriz_vaciado_raw": {}, "score": 0.0,
         "revision": False, "comentarios_revision": "", "warning": False,
@@ -254,16 +257,17 @@ def agregar_macrocategoria(state: State) -> dict:
         )
 
     catalog = state["codebook"]
+    policy = resolve_policy(state.get("coding_policy"))
     try:
-        validate_rows(rows, catalog)
+        validate_rows(rows, catalog, policy=policy)
     except ValueError as error:
         raise InferenceError(str(error)) from None
     mapping = pl.DataFrame(catalog).select("codigo", "macrocategoria")
     df_con_macro = df.join(mapping, on="codigo", how="left", validate="m:1", maintain_order="left")
-    if df_con_macro.filter((pl.col("tipo") == "evaluada") & pl.col("macrocategoria").is_null()).height:
-        raise InferenceError("Error de integridad: una evaluada no tiene macrocategoría en el libro activo.")
+    if df_con_macro.filter((pl.col("codigo") != "") & pl.col("macrocategoria").is_null()).height:
+        raise InferenceError("Error de integridad: una pregunta codificada no tiene macrocategoría en el libro activo.")
     df_con_macro = df_con_macro.with_columns(
-        pl.when(pl.col("tipo") == "sondeo").then(pl.lit("")).otherwise(pl.col("macrocategoria")).alias("macrocategoria")
+        pl.when(pl.col("codigo") == "").then(pl.lit("")).otherwise(pl.col("macrocategoria")).alias("macrocategoria")
     )
 
     print("Matriz final con macrocategoría:")
@@ -289,10 +293,10 @@ def exportar_matriz_xlsx(state: State) -> dict:
         df = pl.DataFrame()
 
     try:
-        validate_rows(rows, state["codebook"])
+        validate_rows(rows, state["codebook"], policy=state.get("coding_policy"))
         macros = {item["codigo"]: item["macrocategoria"] for item in state["codebook"]}
         for row in rows:
-            expected = "" if row["tipo"] == "sondeo" else macros[row["codigo"]]
+            expected = "" if row["codigo"] == "" else macros[row["codigo"]]
             if row.get("macrocategoria") != expected:
                 raise ValueError("Error de integridad: macrocategoría distinta del libro activo.")
     except ValueError as error:
