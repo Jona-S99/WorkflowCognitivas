@@ -96,6 +96,49 @@ class TableTests(unittest.TestCase):
         self.assertNotIn('MÓDULO', md)
         self.assertEqual(md.count('## Fila aplicada'), 1)
 
+    def test_section_titles_accept_case_accents_plural_and_spacing(self):
+        titles = [
+            'SECCIÓN B. INTRODUCCIÓN', 'Sección C. Caracterización',
+            'sección D: EBS', 'SECCION E — OCDE', 'SECCIONES F Y G',
+            'Secciones F y G', 'secciones', 'secciones: cierre',
+            'MÓDULO H', 'MÓDULOS H E I', 'módulo', 'módulos: cierre',
+            'Modulo H', 'modulos H e I', '\n  SeCcIo\u0301N\tD. EBS  ',
+            'OBSERVACIONES FINALES', ' Observaciones\n\tfinales ',
+        ]
+        for title in titles:
+            for span in (1, 2):
+                with self.subTest(title=title, span=span):
+                    t = table([HEADER, ['', title, ''], ['1', 'P1', 'Respuesta']])
+                    if span == 2:
+                        t.rows[1] = [Cell('', 1, 0), Cell(title, 1, 1, columns=2)]
+                    md = filtered_markdown([t], 'test.docx')
+                    self.assertNotIn(title.strip(), md)
+                    self.assertEqual(md.count('## Fila aplicada'), 1)
+                    self.assertIn('Respuesta', md)
+
+    def test_section_titles_do_not_bypass_row_validation(self):
+        for title in ['SECCIÓN B', 'MÓDULOS H E I', 'Observaciones finales']:
+            with self.subTest(title=title, problem='marked'):
+                t = table([HEADER, ['1', title, '']])
+                with self.assertRaisesRegex(InterviewValidationError, '1 sin transcripción'):
+                    filtered_markdown([t], 'test.docx')
+            with self.subTest(title=title, problem='unmarked transcription'):
+                t = table([HEADER, ['', title, 'Respuesta']])
+                with self.assertRaisesRegex(InterviewValidationError, 'transcripción sin 1'):
+                    filtered_markdown([t], 'test.docx')
+            for props in [dict(ambiguous=True), dict(rows=2)]:
+                with self.subTest(title=title, problem=props):
+                    t = table([HEADER, ['', '', ''], ['1', 'P1', 'Respuesta']])
+                    t.rows[1] = [Cell('', 1, 0), Cell(title, 1, 1, columns=2, **props)]
+                    with self.assertRaisesRegex(InterviewValidationError, 'fila 2.*estructura ambigua'):
+                        filtered_markdown([t], 'test.docx')
+        for title in ['Seccionamiento', 'Moduloterapia', 'Módulos_extra', 'P1. Sección B']:
+            with self.subTest(title=title, problem='not a section title'):
+                t = table([HEADER, ['', '', ''], ['1', 'P1', 'Respuesta']])
+                t.rows[1] = [Cell('', 1, 0), Cell(title, 1, 1, columns=2)]
+                with self.assertRaisesRegex(InterviewValidationError, 'fila 2.*estructura ambigua'):
+                    filtered_markdown([t], 'test.docx')
+
     def test_docx_locates_second_table_and_keeps_original(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'interview.docx'

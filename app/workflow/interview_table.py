@@ -44,6 +44,12 @@ def normalized(text):
                    if not unicodedata.combining(c)).strip()
 
 
+def is_section_title(text: str) -> bool:
+    title = ' '.join(normalized(text).split())
+    return (re.match(r'^(?:seccion(?:es)?|modulos?)\b', title) is not None
+            or title == 'observaciones finales')
+
+
 HEADERS = ('aplicada', 'pregunta', 'transcripcion')
 W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
 
@@ -211,18 +217,17 @@ def filtered_rows(tables, filename) -> list[AppliedRow]:
                 continue
             single = {c.column: c for c in row if c.columns == 1}
             mark = single.get(columns[0])
-            # A module title may span Pregunta and Transcripción, but never carry a mark.
+            # Section titles may span Pregunta and Transcripción, but never carry a mark.
             titles = [c for c in row if c.text.strip()]
-            module = (len(titles) == 1 and (normalized(titles[0].text).startswith('modulo')
-                           or normalized(titles[0].text) == 'observaciones finales')
-                      and titles[0].column == columns[1]
-                      and titles[0].columns in (1, 2)
-                      and (mark is not None and not mark.text.strip()))
+            section_title = (len(titles) == 1 and is_section_title(titles[0].text)
+                             and titles[0].column == columns[1]
+                             and titles[0].columns in (1, 2)
+                             and (mark is not None and not mark.text.strip()))
             occupied = [col for c in row for col in range(c.column, c.column + c.columns)]
             valid_grid = (len(occupied) == len(set(occupied))
                           and sorted(occupied) == list(range(table.columns))
                           and all(c.rows == 1 and not c.ambiguous for c in row))
-            if module and valid_grid:
+            if section_title and valid_grid:
                 continue
             question = single.get(columns[1])
             transcription = single.get(columns[2])
