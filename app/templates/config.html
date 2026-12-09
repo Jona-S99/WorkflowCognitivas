@@ -210,8 +210,19 @@
             </div>
 
             <div class="config-panel-body">
+            <fieldset id="coding-policy-controls" class="mb-4" disabled>
+              <label for="coding-policy-scope" class="form-label fw-semibold">Preguntas que reciben código</label>
+              <select id="coding-policy-scope" class="form-select" aria-describedby="coding-policy-hint coding-policy-status">
+                <option value="evaluated">Solo evaluadas</option>
+                <option value="all">Evaluadas y sondeos</option>
+              </select>
+              <p id="coding-policy-hint" class="form-text">Cada pregunta codificada recibe la macrocategoría correspondiente del libro.</p>
+            </fieldset>
+            <p id="coding-policy-status" class="form-text" role="status" aria-live="polite"></p>
+            <button id="coding-policy-retry" class="btn btn-sm btn-outline-secondary mb-3" type="button" hidden>Reintentar guardado de selección</button>
             <label for="study-context" class="form-label fw-semibold">Instrucciones y alcance del análisis</label>
             <textarea maxlength="200000" id="study-context" class="form-control context-textbox" placeholder="Ejemplo: objetivo del estudio, población entrevistada, alcance, criterios de análisis, sesgos esperados, etc."></textarea>
+            <p class="form-text">El contexto orienta la interpretación de las respuestas. Las preguntas que reciben código se definen en la selección de arriba.</p>
             <p id="context-save-status" class="form-text" role="status" aria-live="polite"></p>
             <button id="retry-context-save" class="btn btn-sm btn-outline-secondary" type="button" hidden>Reintentar guardado</button>
             <p class="context-hint" id="context-validation-msg">
@@ -355,6 +366,7 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
   <script src="{{ url_for('static', path='js/project-context.js') }}"></script>
+  <script src="{{ url_for('static', path='js/coding-policy.js') }}"></script>
   <script src="{{ url_for('static', path='js/inference.js') }}?v=20261130-models-per-stage"></script>
   <script src="{{ url_for('static', path='js/codebook.js') }}"></script>
   <script src="{{ url_for('static', path='js/interviews.js') }}"></script>
@@ -532,12 +544,14 @@
         [hasDocuments, interviewTab === 'completed' ? 'seleccionar entrevistas para recodificar' : 'tener entrevistas pendientes'],
         [hasCsv, 'subir la pauta CSV'],
         [window.codebookUI?.ready(), 'seleccionar un libro de códigos válido'],
+        [window.codingPolicyUI?.ready(), 'guardar la selección de preguntas que reciben código'],
         [hasContext, 'completar el contexto del estudio'],
         [window.inferenceUI?.ready(), 'configurar el modelo y sus credenciales'],
       ];
       const missing = requirements.filter(([ready]) => !ready).map(([, label]) => label);
       const canCode = missing.length === 0;
       window.codebookUI?.lock(workflowRunning);
+      window.codingPolicyUI?.lock(workflowRunning);
 
       document.getElementById('btn-codificar').disabled = workflowRunning || !canCode;
       document.getElementById('btn-codificar').textContent = interviewTab === 'completed'
@@ -956,7 +970,7 @@
         const response = await fetch('/workflow/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_id: window.projectId, mode, document_ids: selection, contexto_estudio: contextoEstudio, ...window.inferenceUI.payload() })
+          body: JSON.stringify({ project_id: window.projectId, mode, document_ids: selection, contexto_estudio: contextoEstudio, coding_policy: window.codingPolicyUI.payload(), ...window.inferenceUI.payload() })
         });
         const result = await response.json();
 
@@ -1023,6 +1037,7 @@
           text.className = 'mt-2';
           const book = execution.codebook;
           text.textContent = `${execution.message || ""} · Libro de códigos: ${book ? (book.source === "default" ? "Predeterminado" : book.name) : "No registrado"}`;
+          text.textContent += ` · Preguntas con código: ${execution.coding_policy?.code_probes ? 'Evaluadas y sondeos' : 'Solo evaluadas'}`;
           details.append(text);
           const button = document.createElement('button');
           button.type = 'button'; button.className = 'btn btn-sm btn-outline-secondary'; button.textContent = 'Ver matrices';
@@ -1056,7 +1071,9 @@
 
     async function initializeConfigPage() {
       try {
-        if (!await window.projectSession) return;
+        const project = await window.projectSession;
+        if (!project) return;
+        window.codingPolicyUI.initialize(project);
       } catch (error) {
         document.getElementById('context-save-status').textContent = error.message;
         return;

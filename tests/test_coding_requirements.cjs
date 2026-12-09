@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const template = fs.readFileSync('app/templates/config.html', 'utf8');
 const validation = template.match(/    function checkCanCode\(\) \{[\s\S]*?\n    \}/)[0];
 
-function page({documents = true, csv = true, book = true, context = 'Estudio', model = true, running = false} = {}) {
+function page({documents = true, csv = true, book = true, policy = true, context = 'Estudio', model = true, running = false} = {}) {
   const nodes = {
     'study-context': {value: context},
     'btn-codificar': {disabled: false},
@@ -18,7 +18,7 @@ function page({documents = true, csv = true, book = true, context = 'Estudio', m
     interviewTab: 'pending',
     codingInterviewCount: () => documents ? 1 : 0,
     document: {getElementById: id => nodes[id], querySelectorAll: () => []},
-    window: {inferenceUI: {ready: () => model}, codebookUI: {ready: () => book, lock() {}}},
+    window: {inferenceUI: {ready: () => model}, codebookUI: {ready: () => book, lock() {}}, codingPolicyUI: {ready: () => policy, lock() {}}},
   };
   vm.createContext(scope);
   vm.runInContext(validation, scope);
@@ -26,11 +26,11 @@ function page({documents = true, csv = true, book = true, context = 'Estudio', m
   return {nodes, scope};
 }
 
-test('Codificar requires all five inputs in every combination', () => {
-  for (let mask = 0; mask < 32; mask++) {
-    const p = page({documents: !!(mask & 1), csv: !!(mask & 2), book: !!(mask & 4), context: mask & 8 ? 'Estudio' : '  \n ', model: !!(mask & 16)});
-    assert.equal(p.nodes['btn-codificar'].disabled, mask !== 31, `combination ${mask}`);
-    assert.match(p.nodes['coding-requirements'].textContent, mask === 31 ? /Todo listo/ : /Falta:/);
+test('Codificar requires all six inputs in every combination', () => {
+  for (let mask = 0; mask < 64; mask++) {
+    const p = page({documents: !!(mask & 1), csv: !!(mask & 2), book: !!(mask & 4), context: mask & 8 ? 'Estudio' : '  \n ', model: !!(mask & 16), policy: !!(mask & 32)});
+    assert.equal(p.nodes['btn-codificar'].disabled, mask !== 63, `combination ${mask}`);
+    assert.match(p.nodes['coding-requirements'].textContent, mask === 63 ? /Todo listo/ : /Falta:/);
   }
 });
 
