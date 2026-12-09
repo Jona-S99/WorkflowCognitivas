@@ -98,19 +98,80 @@ class ExtractionTests(unittest.TestCase):
             with self.subTest(result=result), self.assertRaises(InferenceError):
                 extract_questions(GUIDE, [row('r1', '¿Pregunta sin ID?')], Mock(return_value=result))
 
-    def test_duplicate_guide_id_needs_reference_disambiguation(self):
-        guide = 'evaluadas;sondeos\nP1;S1\nP2;S1\n'
-        resolver = Mock(return_value=reference('r1', 'pauta_4'))
-        blocks, _ = extract_questions(guide, [row('r1', 'S1. Sondeo')], resolver)
+    def test_shared_probes_preserve_all_groups_order_and_source_occurrences(self):
+        guide = 'evaluadas;sondeos\nP1;S2,S1\nP2;S1,S2\nP3;S3\n'
+        source = [row('r1', 'S1. Sondeo', ' Primera interacción\n'),
+                  row('r2', 'S2. Otro sondeo'), row('r3', 'P1. Evaluada'),
+                  row('r4', 'S1. Repetido', '\tSegunda interacción | completa ')]
+        resolver = Mock(side_effect=AssertionError('Sondeos compartidos no requieren modelo'))
+        blocks, stats = extract_questions(guide, source, resolver)
+        first, second = blocks['grupos']
+        self.assertEqual([item['id'] for item in first['evaluadas']], ['P1'])
+        self.assertEqual(second['evaluadas'], [])
+        self.assertEqual([item['id'] for item in first['sondeos']], ['S2', 'S1', 'S1'])
+        self.assertEqual([item['id'] for item in second['sondeos']], ['S1', 'S1', 'S2'])
+        for group in blocks['grupos']:
+            probes = [item for item in group['sondeos'] if item['id'] == 'S1']
+            self.assertEqual([(item['pregunta_sondeo'], item['interaccion_textual']) for item in probes],
+                             [(source[i]['pregunta'], source[i]['transcripcion']) for i in (0, 3)])
+        self.assertEqual(stats['resueltas_python'], len(source))
+        self.assertEqual(stats['consultas_llm'], 0)
+        self.assertEqual(stats['grupos'], 2)
+        resolver.assert_not_called()
+
+    def test_folio_row_31_shared_s1_2_is_resolved_without_model(self):
+        guide = 'evaluadas;sondeos\nebs_a1;s1_2\nebs_a1_a;s1_2\nebs_a8;s1_2\n'
+        source = [row('tabla_2_fila_31', 's1_2. Interpretación de las categorías', 'E: ¿Por qué?\nP: Así.')]
+        resolver = Mock(side_effect=AssertionError('No debe desambiguar s1_2'))
+        blocks, stats = extract_questions(guide, source, resolver)
+        self.assertEqual(len(blocks['grupos']), 3)
+        for group in blocks['grupos']:
+            self.assertEqual(group['sondeos'], [dict(id='s1_2',
+                pregunta_sondeo=source[0]['pregunta'], interaccion_textual=source[0]['transcripcion'])])
+        self.assertEqual(stats['resueltas_python'], 1)
+        resolver.assert_not_called()
+
+    def test_fallback_identifies_shared_probe_and_reports_all_neighbor_groups(self):
+        guide = 'evaluadas;sondeos\nP1;S1,S2\nP2;S1,S2\n'
+        source = [row('r1', 'S1. Sondeo compartido', 'EVIDENCIA_VECINO'),
+                  row('r2', '¿Cómo interpretó esa expresión?', 'EVIDENCIA_SIN_ID')]
+        resolver = Mock(return_value=reference('r2', 'pauta_6'))
+        blocks, stats = extract_questions(guide, source, resolver)
         payload = json.loads(resolver.call_args.args[0].split('\n', 1)[1])
-        self.assertEqual([i['pauta_ref'] for i in payload['candidatos']], ['pauta_2', 'pauta_4'])
-        self.assertEqual(blocks['grupos'], [{'evaluadas': [], 'sondeos': [{
-            'id': 'S1', 'pregunta_sondeo': 'S1. Sondeo',
+        self.assertEqual(payload['vecinos_identificados']['anterior'], [
+            dict(pauta_ref='pauta_2', id='S1', grupo=1, tipo='sondeos'),
+            dict(pauta_ref='pauta_5', id='S1', grupo=2, tipo='sondeos'),
+        ])
+        for group in blocks['grupos']:
+            self.assertEqual([item['id'] for item in group['sondeos']], ['S1', 'S2'])
+            self.assertEqual(group['sondeos'][1]['interaccion_textual'], source[1]['transcripcion'])
+        self.assertNotIn('EVIDENCIA_', resolver.call_args.args[0])
+        self.assertEqual(stats['resueltas_python'], 1)
+        self.assertEqual(stats['consultas_llm'], 1)
+        resolver.assert_called_once()
+
+    def test_duplicate_evaluated_guide_id_needs_reference_disambiguation(self):
+        guide = 'evaluadas;sondeos\nP1;S1\nP1;S2\n'
+        resolver = Mock(return_value=reference('r1', 'pauta_3'))
+        blocks, _ = extract_questions(guide, [row('r1', 'P1. Evaluada')], resolver)
+        payload = json.loads(resolver.call_args.args[0].split('\n', 1)[1])
+        self.assertEqual([i['pauta_ref'] for i in payload['candidatos']], ['pauta_1', 'pauta_3'])
+        self.assertEqual(blocks['grupos'], [{'evaluadas': [{
+            'id': 'P1', 'pregunta_evaluada': 'P1. Evaluada',
             'interaccion_textual': row('r1', '')['transcripcion'],
-        }]}])
+        }], 'sondeos': []}])
         with self.assertRaises(InferenceError):
-            extract_questions(guide, [row('r1', 'S1. Sondeo')],
-                              Mock(return_value=reference('r1', 'pauta_1')))
+            extract_questions(guide, [row('r1', 'P1. Evaluada')],
+                              Mock(return_value=reference('r1', 'pauta_2')))
+
+    def test_duplicate_probe_within_group_or_mixed_type_remains_ambiguous(self):
+        for guide in ['evaluadas;sondeos\nP1;S1,S1\n',
+                      'evaluadas;sondeos\nS1;S1\n']:
+            with self.subTest(guide=guide):
+                resolver = Mock(return_value=reference('r1', None, 'ambigua'))
+                with self.assertRaisesRegex(InferenceError, 'no se pudo asociar r1'):
+                    extract_questions(guide, [row('r1', 'S1. Pregunta')], resolver)
+                resolver.assert_called_once()
 
     def test_explicit_model_exclusion_is_counted(self):
         resolver = Mock(return_value=reference('r2', None, 'fuera_pauta'))

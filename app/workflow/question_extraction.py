@@ -132,15 +132,26 @@ def extract_questions(
     for item in guide:
         by_id.setdefault(item.id, []).append(item)
     by_ref = {item.pauta_ref: item for item in guide}
+    # A probe listed once in each of several groups explicitly supplies evidence
+    # to all of them. Repeated evaluated IDs or duplicates within a group still
+    # require disambiguation.
+    shared_probes = {
+        identifier: [item.pauta_ref for item in matches]
+        for identifier, matches in by_id.items()
+        if len(matches) > 1 and all(item.tipo == 'sondeos' for item in matches)
+        and len({item.grupo for item in matches}) == len(matches)
+    }
     valid_ids = set(by_id)
-    assignments: dict[str, str] = {}
+    assignments: dict[str, list[str]] = {}
     excluded = []
     pending = []
     for index, row in enumerate(rows):
         identifier = leading_id(row['pregunta'], valid_ids)
         matches = by_id.get(identifier, [])
         if len(matches) == 1:
-            assignments[row['fila_ref']] = matches[0].pauta_ref
+            assignments[row['fila_ref']] = [matches[0].pauta_ref]
+        elif identifier in shared_probes:
+            assignments[row['fila_ref']] = shared_probes[identifier]
         elif identifier is not None and not matches:
             excluded.append(row['fila_ref'])
         else:
@@ -151,11 +162,13 @@ def extract_questions(
         for label, positions in [('anterior', range(index - 1, -1, -1)),
                                  ('siguiente', range(index + 1, len(rows)))]:
             for position in positions:
-                ref = assignments.get(rows[position]['fila_ref'])
-                if ref:
-                    item = by_ref[ref]
-                    neighbors[label] = dict(pauta_ref=ref, id=item.id,
-                                            grupo=item.grupo + 1, tipo=item.tipo)
+                refs = assignments.get(rows[position]['fila_ref'])
+                if refs:
+                    entries = [dict(pauta_ref=ref, id=by_ref[ref].id,
+                                    grupo=by_ref[ref].grupo + 1, tipo=by_ref[ref].tipo)
+                               for ref in refs]
+                    # Shared neighbors must not imply a single arbitrary group.
+                    neighbors[label] = entries[0] if len(entries) == 1 else entries
                     break
         result = ReferenciaExtraccion.model_validate(
             resolve(reference_prompt(row, candidates, neighbors)).model_dump()
@@ -165,7 +178,8 @@ def extract_questions(
         if result.estado == 'asociada':
             if result.pauta_ref not in {item.pauta_ref for item in candidates}:
                 raise InferenceError('Extracción: el modelo devolvió una referencia fuera de los candidatos de la pauta.')
-            assignments[row['fila_ref']] = result.pauta_ref
+            item = by_ref[result.pauta_ref]
+            assignments[row['fila_ref']] = shared_probes.get(item.id, [item.pauta_ref])
         elif result.pauta_ref is not None:
             raise InferenceError('Extracción: respuesta de referencias inconsistente.')
         elif result.estado == 'ambigua':
@@ -176,8 +190,7 @@ def extract_questions(
     # Guide order first; repeated source occurrences retain their original order.
     sources_by_ref: dict[str, list[AppliedRow]] = {}
     for row in rows:
-        ref = assignments.get(row['fila_ref'])
-        if ref is not None:
+        for ref in assignments.get(row['fila_ref'], []):
             sources_by_ref.setdefault(ref, []).append(row)
     grouped: dict[int, dict] = {}
     for item in guide:
