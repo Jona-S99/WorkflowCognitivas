@@ -271,7 +271,7 @@ def generate_structured(stage: str, prompt: str, schema: type[BaseModel], contex
                     if result is None:
                         result = {"parsed": json.loads(raw.content)}
                     if result.get("parsing_error") or result.get("parsed") is None:
-                        raise InferenceValidationError("Respuesta inválida o incompatible con el esquema requerido. Usa únicamente etiquetas exactas del libro; sondeos deben quedar vacíos.")
+                        raise InferenceValidationError("Respuesta inválida o incompatible con el esquema requerido. Usa etiquetas exactas del libro y respeta la configuración de preguntas que reciben código.")
                     parsed = result["parsed"]
                     validated = schema.model_validate(parsed.model_dump() if isinstance(parsed, BaseModel) else parsed)
                     # An upstream server could echo a key even in a valid structured result.
@@ -282,7 +282,7 @@ def generate_structured(stage: str, prompt: str, schema: type[BaseModel], contex
         except InferenceValidationError:
             raise
         except (ValidationError, json.JSONDecodeError):
-            raise InferenceValidationError("Respuesta inválida: revisa el esquema, las etiquetas exactas del libro y el código vacío para sondeos.") from None
+            raise InferenceValidationError("Respuesta inválida: revisa el esquema, las etiquetas exactas del libro y la configuración de preguntas que reciben código.") from None
         except InferenceError as error:
             message, transient = str(error), False
         except Exception as error:

@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import Field, create_model
 from app.workflow.pydantic_models import FilaCodificacion, MatrizVaciadoRaw
+from app.coding_policy import resolve_policy
 
 COLUMNS = ('codigo', 'definicion', 'macrocategoria')
 
@@ -105,21 +106,24 @@ def prompt_book(catalog):
     return '\n'.join(f"{row['codigo']}: {row['definicion']}" for row in catalog)
 
 
-def coding_schema(catalog):
-    labels = tuple(row['codigo'] for row in catalog) + ('',)
+def coding_schema(catalog, policy=None):
+    active_policy = resolve_policy(policy)
+    labels = tuple(row['codigo'] for row in catalog) + (() if active_policy.code_probes else ('',))
     row = create_model('FilaCatalogo', __base__=FilaCodificacion, codigo=(Literal[labels], ...))
-    return create_model('MatrizCatalogo', __base__=MatrizVaciadoRaw, filas=(list[row], Field(min_length=1)))
+    matrix = create_model('MatrizCatalogo', __base__=MatrizVaciadoRaw, filas=(list[row], Field(min_length=1)))
+    # ClassVar stays out of the wire schema. Each generated class has its own frozen policy.
+    matrix.coding_policy = active_policy
+    return matrix
 
 
-def validate_rows(rows, catalog, block=None):
+def validate_rows(rows, catalog, block=None, policy=None):
+    active_policy = resolve_policy(policy)
     labels = {row['codigo'] for row in catalog}
     for index, row in enumerate(rows, 1):
-        if row.get('tipo') == 'sondeo':
-            valid = row.get('codigo') == ''
-        else:
-            valid = row.get('tipo') == 'evaluada' and row.get('codigo') in labels
-        if not valid:
-            raise ValueError(f"Error de integridad en fila {index}: código {row.get('codigo')!r} no permitido para {row.get('tipo')!r}. Usa una etiqueta exacta del libro; sondeos deben quedar vacíos.")
+        try:
+            active_policy.validate_code(row.get('tipo'), row.get('codigo'), labels)
+        except ValueError as error:
+            raise ValueError(f"Error de integridad en fila {index}: {error}") from None
     if block is not None:
         expected = [(item['id'], kind) for key, kind in [('evaluadas', 'evaluada'), ('sondeos', 'sondeo')] for item in block.get(key, [])]
         if [(row.get('id'), row.get('tipo')) for row in rows] != expected:

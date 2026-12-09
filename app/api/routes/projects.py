@@ -9,6 +9,7 @@ from sqlalchemy import select, delete
 from app import database
 from app.database import Project, Document, Execution, Result, project_dict
 from app.api.runtime import WORKFLOW_LOCK, WORKFLOW_STATE
+from app.coding_policy import CodingPolicy, resolve_policy
 
 router = APIRouter(prefix="/api/projects")
 
@@ -41,7 +42,8 @@ class ProjectCreate(BaseModel):
 
 
 class ProjectUpdate(BaseModel):
-    context: str = Field(max_length=200000)
+    context: str = Field(default="", max_length=200000)
+    coding_policy: CodingPolicy = Field(default_factory=CodingPolicy)
 
 
 @router.get("")
@@ -101,9 +103,14 @@ def get_project(project_id: str = Depends(require_project)):
 
 @router.patch("/{project}")
 def update_project(payload: ProjectUpdate, project_id: str = Depends(require_project)):
-    with database.Session.begin() as db:
+    with WORKFLOW_LOCK, database.Session.begin() as db:
+        if "coding_policy" in payload.model_fields_set:
+            ensure_editable(project_id)
         project = db.get(Project, project_id)
-        project.context = payload.context
+        if "context" in payload.model_fields_set:
+            project.context = payload.context
+        if "coding_policy" in payload.model_fields_set:
+            project.coding_policy = payload.coding_policy.model_dump()
         return {"success": True, "project": project_dict(project)}
 
 
@@ -141,7 +148,9 @@ def delete_project(project_id: str = Depends(require_project)):
 @router.get("/{project}/executions")
 def history(project_id: str = Depends(require_project)):
     with database.Session() as db:
-        return {"success": True, "executions": [{"id": e.id, "context": e.context, **e.snapshot, "codebook": e.inputs.get("codebook")} for e in db.scalars(select(Execution).where(Execution.project_id == project_id).order_by(Execution.created_at.desc()))]}
+        return {"success": True, "executions": [{"id": e.id, "context": e.context, **e.snapshot, "codebook": e.inputs.get("codebook"),
+                "coding_policy": resolve_policy(e.inputs.get("coding_policy")).model_dump()}
+                for e in db.scalars(select(Execution).where(Execution.project_id == project_id).order_by(Execution.created_at.desc()))]}
 
 
 @router.get("/{project}/executions/{execution_id}/results")

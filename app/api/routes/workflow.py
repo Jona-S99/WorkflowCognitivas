@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request, HTTPException
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, SecretStr, Field
 from app.inference import InferenceConfig, InferenceError, resolve_context, public_error, test_inference, list_local_models, check_connection
+from app.coding_policy import CodingPolicy, resolve_policy
 
 
 class StartRequest(BaseModel):
@@ -17,6 +18,7 @@ class StartRequest(BaseModel):
     mode: Literal["pending", "selected"] = "pending"
     document_ids: list[str] = Field(default_factory=list)
     contexto_estudio: str = Field(default="", max_length=200000)
+    coding_policy: CodingPolicy | None = None
     inference: InferenceConfig = InferenceConfig()
     api_key: SecretStr | None = None
 
@@ -111,7 +113,9 @@ async def workflow_start(request: Request):
         with Session() as db:
             from app.codebook import effective_book
             try:
-                codebook = copy.deepcopy(effective_book(db.get(Project, project_id)))
+                project = db.get(Project, project_id)
+                codebook = copy.deepcopy(effective_book(project))
+                coding_policy = (payload.coding_policy or resolve_policy(project.coding_policy)).model_dump()
             except ValueError as error:
                 return {"success": False, "message": str(error)}
             records = list(db.scalars(select(Document).where(Document.project_id == project_id).order_by(Document.modified_at.desc())))
@@ -156,13 +160,15 @@ async def workflow_start(request: Request):
         try:
             with Session.begin() as db:
                 db.get(Project, project_id).context = contexto_estudio
+                db.get(Project, project_id).coding_policy = coding_policy
                 db.add(Execution(id=job_id, project_id=project_id, context=contexto_estudio,
-                                 snapshot=copy.deepcopy(WORKFLOW_STATE), inputs={"mode": payload.mode, "codebook": codebook, "documents": docs, "csv_text": csv_text, "csv_name": csv_files[0].name, "csv_hash": csv_files[0].sha256}))
+                                 snapshot=copy.deepcopy(WORKFLOW_STATE), inputs={"mode": payload.mode, "coding_policy": coding_policy, "codebook": codebook, "documents": docs, "csv_text": csv_text, "csv_name": csv_files[0].name, "csv_hash": csv_files[0].sha256}))
         except Exception:
             WORKFLOW_STATE["running"] = False
             WORKFLOW_STATE["status"] = "failed"
             raise
     append_workflow_log("Solicitud de codificación recibida desde la interfaz.")
+    append_workflow_log("Preguntas que reciben código: " + ("evaluadas y sondeos." if coding_policy["code_probes"] else "solo evaluadas."))
     cfg = inference.config
     append_workflow_log(f"Motor={cfg.mode}/{cfg.profile if cfg.mode == 'local' else 'openai'}; modelos={cfg.extraction_model}, {cfg.coding_model}, {cfg.review_model}; bloques simultáneos={cfg.local_concurrency if cfg.mode == 'local' else 'todos'}.")
 

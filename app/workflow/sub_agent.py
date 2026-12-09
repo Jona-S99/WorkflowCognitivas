@@ -7,7 +7,8 @@
 # ---------------------------------------------------------------------------
 # Librerias
 # ---------------------------------------------------------------------------
-from typing import TypedDict
+from typing import TypedDict, NotRequired
+from app.coding_policy import resolve_policy
 from langgraph.runtime import Runtime
 from app.observability import observe_node
 from app.inference import InferenceContext, InferenceError, InferenceValidationError, generate_structured
@@ -35,6 +36,7 @@ MAX_INTENTOS = 2
 # ---------------------------------------------------------------------------
 class BlockState(TypedDict):
     codebook: list[dict]
+    coding_policy: NotRequired[dict]
     # bloque es el diccionario que itera desde la lista extraida
     bloque: dict
     # contexto global del estudio definido por el usuario
@@ -75,14 +77,15 @@ sub_graph = StateGraph(BlockState)
 def codificacion_cognitivas(state: BlockState, runtime: Runtime[InferenceContext]) -> dict:
     bloque = state["bloque"]
     intentos = state["intentos"]
+    policy = resolve_policy(state.get("coding_policy"))
 
     prompt = f"""
     <rol>
-    Eres un/a analista senior en entrevistas cognitivas (es-CL), experto/a en medición y diseño de cuestionarios. Trabajas con transcripciones reales y debes ceñirte estrictamente a la guía y al libro de códigos. Piensa paso a paso para codificar correctamente cada pregunta evaluada y entregar una respuesta de calidad
+    Eres un/a analista senior en entrevistas cognitivas (es-CL), experto/a en medición y diseño de cuestionarios. Trabajas con transcripciones reales y debes ceñirte estrictamente a la guía y al libro de códigos. Codifica cada pregunta según la configuración activa y entrega una respuesta de calidad.
     </rol>
 
     <tarea>
-    Codifica la entrevista según la pauta y usando <libro_codigos> solo para preguntas evaluadas. 
+    Codifica la entrevista según la pauta, <libro_codigos> y <configuracion_codificacion>.
     </tarea>
 
     <formato_salida_obligatorio>
@@ -107,12 +110,16 @@ def codificacion_cognitivas(state: BlockState, runtime: Runtime[InferenceContext
     1. Debes crear exactamente 1 fila por cada pregunta de entrada del bloque (todas las evaluadas + todos los sondeos).
     2. Debes preservar el orden original del bloque: primero "evaluadas" en su orden, luego "sondeos" en su orden.
     3. Si un id aparece repetido en la entrada, debe aparecer repetido en la salida.
-    4. Para "evaluada": "codigo" debe ser un código exacto del <libro_codigos> (no vacío).
-    5. Para "sondeo": "codigo" debe ser exactamente "" (vacío), pero "comentario_pregunta", "extracto_1", "extracto_2", "extracto_3" y "reflexion_codigo" sí deben venir completos y basados en evidencia textual.
+    4. Asigna "codigo" según <configuracion_codificacion> y usa únicamente etiquetas exactas del <libro_codigos>.
+    5. Tanto evaluadas como sondeos deben incluir "comentario_pregunta", "extracto_1", "extracto_2", "extracto_3" y "reflexion_codigo" basados en evidencia textual.
     6. No inventes contenido. Todo debe ser trazable a la interacción textual de cada pregunta.
     7. No omitas preguntas. No agregues preguntas nuevas.
     8. Devuelve solo JSON, sin texto extra fuera del JSON.
     </formato_salida_obligatorio>
+
+    <configuracion_codificacion>
+    {policy.instructions}
+    </configuracion_codificacion>
 
     <contexto_estudio>
     Este es el contexto del estudio y la entrevista, que debes considerar para interpretar correctamente las respuestas y asignar los códigos:
@@ -132,13 +139,13 @@ def codificacion_cognitivas(state: BlockState, runtime: Runtime[InferenceContext
     </comentarios_revision>
     """
 
-    schema = coding_schema(state["codebook"])
+    schema = coding_schema(state["codebook"], policy)
     for correction in range(3):
         try:
             resultado = generate_structured("coding", prompt, schema, runtime.context)
             # Validate again even when the provider or a test bypasses schema parsing.
             resultado = schema.model_validate(resultado.model_dump())
-            validate_rows(resultado.model_dump()["filas"], state["codebook"], bloque)
+            validate_rows(resultado.model_dump()["filas"], state["codebook"], bloque, policy)
             break
         except (ValueError, InferenceValidationError) as error:
             if correction == 2:
@@ -159,16 +166,18 @@ def codificacion_cognitivas(state: BlockState, runtime: Runtime[InferenceContext
 def revision_codificacion(state: BlockState, runtime: Runtime[InferenceContext]) -> dict:
     matriz_vaciado_raw = state["matriz_vaciado_raw"]
     intentos = state["intentos"]
+    policy = resolve_policy(state.get("coding_policy"))
 
     prompt = f"""
     <rol>
-    Eres un/a analista senior en entrevistas cognitivas (es-CL), experto/a en medición y diseño de cuestionarios. Trabajas con transcripciones reales y debes ceñirte estrictamente a la guía y al libro de códigos. Piensa paso a paso para evaluar la calidad de la codificación de cada pregunta evaluada, asignar un score y entregar comentarios detallados que justifiquen el score.
+    Eres un/a analista senior en entrevistas cognitivas (es-CL), experto/a en medición y diseño de cuestionarios. Trabajas con transcripciones reales y debes ceñirte estrictamente a la guía y al libro de códigos. Evalúa cada pregunta según la configuración activa, asigna un score y entrega comentarios detallados que lo justifiquen.
     </rol>
 
     <tarea>
     Evalúa la calidad de la codificación según la pauta y usando <libro_codigos>. 
     Asigna un score entre 0 y 1 basado en qué tan bien se aplicaron los códigos del libro, la calidad de los extractos, y la profundidad de las reflexiones.
-    IMPORTANTE: solo las preguntas evaluadas deben llevar código, las de sondeo no.
+    IMPORTANTE: aplica las siguientes reglas activas al revisar evaluadas y sondeos:
+    {policy.instructions}
     Si el score es menor a {UMBRAL_SCORE} y los intentos son menores o iguales a {
         MAX_INTENTOS
     }, marca el bloque para reintento (revision = True) y entrega comentarios específicos sobre qué mejorar; 

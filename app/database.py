@@ -4,7 +4,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import JSON, ForeignKey, String, Text, UniqueConstraint, create_engine, event, select
+from sqlalchemy import JSON, ForeignKey, String, Text, UniqueConstraint, create_engine, event, inspect, select
+from app.coding_policy import resolve_policy
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 DATA_DIR = Path(os.environ.get("WORKFLOW_DATA_DIR", "data")).resolve()
@@ -22,6 +23,7 @@ class Project(Base):
     codebook_name: Mapped[str | None] = mapped_column(String, nullable=True)
     codebook_hash: Mapped[str | None] = mapped_column(String, nullable=True)
     context: Mapped[str] = mapped_column(Text, default="")
+    coding_policy: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[str] = mapped_column(String, default=lambda: datetime.now(timezone.utc).isoformat())
     deleted: Mapped[bool] = mapped_column(default=False)
 
@@ -66,7 +68,8 @@ def configure_sqlite(connection, _):
 Session = sessionmaker(engine, expire_on_commit=False)
 
 def project_dict(p):
-    return {"id": p.id, "name": p.name, "description": p.description, "context": p.context, "createdAt": p.created_at}
+    return {"id": p.id, "name": p.name, "description": p.description, "context": p.context,
+            "coding_policy": resolve_policy(p.coding_policy).model_dump(), "createdAt": p.created_at}
 
 def project_dirs(project_id):
     root = DATA_DIR / "projects" / project_id
@@ -77,6 +80,10 @@ def project_dirs(project_id):
 
 def init_database():
     Base.metadata.create_all(engine)
+    # Existing SQLite projects retain evaluated-only coding. Safe to run repeatedly.
+    with engine.begin() as connection:
+        if "coding_policy" not in {column["name"] for column in inspect(connection).get_columns("projects")}:
+            connection.exec_driver_sql("ALTER TABLE projects ADD COLUMN coding_policy JSON NOT NULL DEFAULT '{}'")
     with Session.begin() as db:
         for job in db.scalars(select(Execution)):
             if job.snapshot.get("running"):
