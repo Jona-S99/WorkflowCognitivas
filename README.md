@@ -126,6 +126,16 @@ Los registros contienen rutas absolutas a los archivos: restaura las copias en l
 
 Al iniciar, la aplicación crea automáticamente las tablas de una base nueva a partir de los modelos de `app/database.py`. No se requieren archivos de migraciones. Esta inicialización crea tablas faltantes; no actualiza la estructura de tablas existentes.
 
+## Variables de clasificación por proyecto
+
+En la configuración, abre **Variables de clasificación** (opcional), junto a las transcripciones. Puedes crear, renombrar y ampliar variables de selección única, número o texto en cualquier momento. Completa la tabla por caso o selecciona varios casos para asignar un mismo valor. La selección se mantiene entre páginas y búsquedas. Los cambios se guardan al salir de la celda; un valor vacío significa sin completar y un cero es un número válido. El indicador de avance cuenta los casos con todas las variables completas.
+
+Las variables y valores persisten en SQLite, separados de la codificación. Añadir o corregir clasificación no requiere ejecutar agentes y no envía esos atributos a la IA. Recodificar conserva la clasificación del mismo documento. Cambiar el tipo, quitar opciones utilizadas o eliminar variables con datos requiere confirmar la pérdida de valores. Una edición desactualizada se rechaza para evitar guardar con una definición anterior.
+
+Junto a cada descarga de resultados (también en el historial), **Exportar con clasificación** permite elegir variables y revisar sus valores antes de descargar. El nuevo XLSX repite los atributos en todas las filas e incluye `caso_id`, `nombre_archivo`, columnas `clasificacion:<nombre>` y una hoja con las definiciones. Los números se exportan como números y los valores sin completar quedan vacíos. Se utilizan los valores vigentes al descargar, incluso para ejecuciones históricas. El resultado original y su archivo XLSX permanecen intactos. Retirar un documento conserva sus atributos para las exportaciones históricas; cargarlo nuevamente crea un caso nuevo.
+
+API: `GET /api/projects/{id}/classification`; `POST .../classification/variables`; `PATCH` y `DELETE .../classification/variables/{variable_id}`; `PUT .../classification/variables/{variable_id}/values` acepta `document_ids`, `version` y `value` (`null` para vaciar). Las modificaciones de definición y valores requieren la versión vigente; las pérdidas de datos requieren `confirm_loss`. `GET .../results/{result_id}/classification-preview` devuelve los valores del caso y `GET .../results/{result_id}/classification-export?variable_ids=<id>` genera el Excel, repitiendo `variable_ids` para seleccionar varias variables. Las tablas nuevas se crean automáticamente al iniciar sin alterar las tablas ni las matrices existentes.
+
 ## Flujo general del grafo
 
 ```mermaid

@@ -33,3 +33,6 @@ app.include_router(workflow_router)
 
 from app.api.routes.codebooks import router as codebooks_router
 app.include_router(codebooks_router)
+
+from app.api.routes.classification import router as classification_router
+app.include_router(classification_router)
