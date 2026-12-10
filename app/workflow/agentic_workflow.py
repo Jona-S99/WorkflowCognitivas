@@ -36,6 +36,7 @@ class State(TypedDict):
     markdown_dir: NotRequired[str]
     document_path: NotRequired[str]
     document_name: NotRequired[str]
+    original_document_name: NotRequired[str]
     csv_text: str
     md_text: str
     filas_aplicadas: NotRequired[list[AppliedRow]]
@@ -306,6 +307,11 @@ def exportar_matriz_xlsx(state: State) -> dict:
     if not nombre_base:
         document_path = state.get("document_path", "")
         nombre_base = Path(document_path).stem if document_path else "matriz_vaciado"
+
+    nombre_archivo = state.get("original_document_name") or Path(state.get("document_path", "")).name or nombre_base
+    df = df.with_columns(pl.Series("nombre_archivo", [nombre_archivo] * df.height, dtype=pl.String)).select(
+        "nombre_archivo", pl.exclude("nombre_archivo")
+    )
 
     carpeta_salida = Path(state.get("output_dir", "matriz_vaciado"))
     carpeta_salida.mkdir(parents=True, exist_ok=True)
