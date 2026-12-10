@@ -231,7 +231,7 @@ class StorageTests(StorageFixture):
         database.init_database()
         with self.engine.connect() as connection:
             tables = set(connection.scalars(text("SELECT name FROM sqlite_master WHERE type='table'")))
-            self.assertEqual(tables, {'projects', 'documents', 'executions', 'results'})
+            self.assertEqual(tables, {'projects', 'documents', 'executions', 'results', 'classification_variables', 'classification_values'})
             self.assertEqual(connection.scalar(text('PRAGMA foreign_keys')), 1)
         with self.assertRaises(IntegrityError), self.Session.begin() as db:
             db.add(database.Execution(id='orphan', project_id='missing', context='', snapshot={}, inputs={}))

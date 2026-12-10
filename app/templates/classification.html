@@ -1,0 +1,65 @@
+<details id="classification-panel" class="classification-panel config-panel mt-4">
+  <summary><span>Variables de clasificación</span> <span class="classification-optional">Opcional</span></summary>
+  <div class="classification-content">
+    <p>Define variables propias del proyecto y completa cada caso antes o después de codificar. Los valores se conservan al volver a codificar.</p>
+    <div class="classification-toolbar">
+      <button type="button" id="classification-add" class="btn btn-outline-primary btn-sm">Agregar variable</button>
+      <button type="button" id="classification-refresh" class="btn btn-outline-secondary btn-sm">Actualizar</button>
+      <span id="classification-progress"></span>
+    </div>
+    <div id="classification-variables" class="classification-variable-list"></div>
+    <p id="classification-status" role="status" aria-live="polite"></p>
+    <div id="classification-bulk" class="classification-toolbar" hidden>
+      <span id="classification-selected"></span>
+      <label for="classification-bulk-variable">Variable</label>
+      <select id="classification-bulk-variable" class="form-select form-select-sm"></select>
+      <span id="classification-bulk-input"></span>
+      <button type="button" id="classification-apply" class="btn btn-primary btn-sm">Aplicar a seleccionados</button>
+      <button type="button" id="classification-clear-selection" class="btn btn-outline-secondary btn-sm">Quitar selección</button>
+    </div>
+    <div class="classification-toolbar">
+      <label for="classification-search">Buscar caso</label>
+      <input id="classification-search" type="search" class="form-control form-control-sm" placeholder="Nombre de la entrevista">
+    </div>
+    <div class="classification-table-wrap" tabindex="0" role="region" aria-label="Clasificación de casos">
+      <table class="table classification-table"><caption>Los cambios se guardan al salir de cada celda. Vacío significa sin completar.</caption><thead id="classification-head"></thead><tbody id="classification-body"></tbody></table>
+    </div>
+    <div class="classification-toolbar">
+      <button type="button" id="classification-prev" class="btn btn-outline-secondary btn-sm">Anterior</button>
+      <span id="classification-page"></span>
+      <button type="button" id="classification-next" class="btn btn-outline-secondary btn-sm">Siguiente</button>
+    </div>
+  </div>
+</details>
+
+<dialog id="classification-variable-dialog" class="classification-dialog" aria-labelledby="classification-variable-title">
+  <form id="classification-variable-form">
+    <h2 id="classification-variable-title">Agregar variable</h2>
+    <label for="classification-variable-name">Nombre de la variable</label>
+    <input id="classification-variable-name" class="form-control" maxlength="80" placeholder="Ej.: NSE o tramo de edad" required>
+    <label for="classification-variable-kind">Tipo de dato</label>
+    <select id="classification-variable-kind" class="form-select"><option value="select">Selección única</option><option value="number">Número</option><option value="text">Texto</option></select>
+    <div id="classification-options-field">
+      <label for="classification-variable-options">Opciones (una por línea)</label>
+      <textarea id="classification-variable-options" class="form-control" rows="5" placeholder="Bajo&#10;Medio&#10;Alto"></textarea>
+    </div>
+    <p class="small mt-3">Puedes agregar más variables y opciones en cualquier momento. Cambiar el tipo o quitar opciones utilizadas puede borrar valores; te avisaremos antes.</p>
+    <p id="classification-variable-error" role="alert"></p>
+    <div class="classification-toolbar">
+      <button type="button" id="classification-variable-cancel" class="btn btn-outline-secondary">Cancelar</button>
+      <button type="submit" id="classification-variable-save" class="btn btn-primary">Guardar variable</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="classification-export-dialog" class="classification-dialog" aria-labelledby="classification-export-title">
+  <h2 id="classification-export-title">Exportar con clasificación</h2>
+  <p>Elige las variables que se repetirán en cada fila de esta matriz. Se usarán sus valores actuales.</p>
+  <div id="classification-export-options"></div>
+  <p id="classification-export-status" role="status" aria-live="polite"></p>
+  <div class="classification-table-wrap"><table class="table"><caption>Vista previa de las columnas de clasificación</caption><thead><tr><th>Columna</th><th>Valor del caso</th></tr></thead><tbody id="classification-export-preview"></tbody></table></div>
+  <div class="classification-toolbar">
+    <button type="button" id="classification-export-cancel" class="btn btn-outline-secondary">Cerrar</button>
+    <button type="button" id="classification-export-download" class="btn btn-primary">Descargar Excel</button>
+  </div>
+</dialog>

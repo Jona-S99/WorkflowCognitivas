@@ -1,0 +1,25 @@
+.classification-panel { padding: 0; border: 1px solid #d7e2db; border-radius: 14px; background: #fff; }
+.classification-panel > summary { padding: 1.2rem 1.4rem; cursor: pointer; font-weight: 600; color: #25483c; }
+.classification-optional { font-weight: 400; font-size: .85rem; color: #65776e; margin-left: .6rem; }
+.classification-content { padding: 0 1.4rem 1.4rem; }
+.classification-toolbar { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; margin: 1rem 0; }
+.classification-toolbar[hidden] { display: none; }
+.classification-toolbar .form-select, .classification-toolbar .form-control { width: auto; max-width: 100%; }
+.classification-variable-list { display: flex; flex-wrap: wrap; gap: .5rem; }
+.classification-variable { display: flex; align-items: center; gap: .5rem; border: 1px solid #d7e2db; border-radius: 8px; padding: .4rem .7rem; }
+.classification-table-wrap { max-width: 100%; overflow-x: auto; }
+.classification-table { margin: 0; }
+.classification-table th { background: #edf3ef; white-space: nowrap; }
+.classification-table th:first-child { min-width: 60px; }
+.classification-table th:nth-child(2) { min-width: 220px; }
+.classification-table td { vertical-align: middle; }
+.classification-table input:not([type=checkbox]), .classification-table select { min-width: 160px; }
+.classification-table caption { font-size: .85rem; color: #65776e; }
+.classification-dialog { border: 1px solid #c8d7ce; border-radius: 16px; padding: 1.6rem; width: min(620px, calc(100% - 2rem)); max-height: 90vh; overflow-y: auto; color: #253d33; }
+.classification-dialog::backdrop { background: rgb(16 36 27 / 45%); }
+.classification-dialog h2 { font-size: 1.4rem; margin-bottom: 1rem; }
+.classification-dialog label { display: block; margin: .9rem 0 .35rem; }
+#classification-status, #classification-export-status { margin: .7rem 0; }
+#classification-variable-error { color: #a12626; }
+.classification-export-option { display: flex !important; gap: .6rem; align-items: center; }
+@media (max-width: 600px) { .classification-content { padding: 0 .8rem 1rem; } .classification-toolbar { align-items: stretch; } }

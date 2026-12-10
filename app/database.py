@@ -59,6 +59,25 @@ class Result(Base):
     markdown: Mapped[str] = mapped_column(Text, default="")
     export_path: Mapped[str] = mapped_column(Text)
 
+
+class ClassificationVariable(Base):
+    __tablename__ = "classification_variables"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String)
+    options: Mapped[list] = mapped_column(JSON, default=list)
+    version: Mapped[int] = mapped_column(default=1)
+    created_at: Mapped[str] = mapped_column(String, default=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class ClassificationValue(Base):
+    __tablename__ = "classification_values"
+    variable_id: Mapped[str] = mapped_column(ForeignKey("classification_variables.id", ondelete="CASCADE"), primary_key=True)
+    # Keep values for retired documents so their historical exports can still be enriched.
+    document_id: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[object] = mapped_column(JSON)
+
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 engine = create_engine("sqlite:///" + str(DATA_DIR / "workflow.sqlite3"), connect_args={"check_same_thread": False, "timeout": 30})
 @event.listens_for(engine, "connect")

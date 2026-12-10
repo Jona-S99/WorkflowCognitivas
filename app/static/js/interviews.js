@@ -87,6 +87,9 @@ function renderInterviews() {
       link.href = doc.download_url;
       link.textContent = 'Descargar último resultado válido';
       content.append(date, link);
+      if (typeof window !== 'undefined' && window.classificationUI) {
+        content.append(window.classificationUI.exportButton(doc.download_url));
+      }
     }
     const remove = document.createElement('button');
     remove.type = 'button';
