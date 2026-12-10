@@ -104,7 +104,8 @@ class PolicyStorageTests(StorageFixture):
             with self.subTest(code_probes=flag):
                 project_id = self.a if not flag else self.b
                 self.client.patch('/api/projects/' + project_id, json={'coding_policy': {'code_probes': flag}})
-                self.upload(project_id)
+                original_name = 'Entrevista María - caso 01.pdf' if not flag else 'Entrevista José - caso 02.docx'
+                self.upload(project_id, name=original_name)
                 self.upload(project_id, 'csv', b'evaluadas;sondeos\nP1;S1\n;S2\n')
                 job_id, args = self.start(project_id)
                 # Even a later direct DB edit must not change an execution's frozen scope.
@@ -147,9 +148,12 @@ class PolicyStorageTests(StorageFixture):
                     sheet = ET.fromstring(archive.read('xl/worksheets/sheet1.xml'))
                     cells = {cell.attrib['r']: strings[int(cell.find('s:v', ns).text)]
                              for cell in sheet.findall('.//s:c[@t="s"]', ns)}
-                    self.assertEqual(cells['A3'], 'S1')
-                    self.assertEqual(cells.get('D3', ''), ROW['codigo'] if flag else '')
-                    self.assertEqual(cells.get('O3', ''), 'Otros' if flag else '')
+                    self.assertEqual(cells['A1'], 'nombre_archivo')
+                    for row_number in range(2, 5):
+                        self.assertEqual(cells[f'A{row_number}'], original_name)
+                    self.assertEqual(cells['B3'], 'S1')
+                    self.assertEqual(cells.get('E3', ''), ROW['codigo'] if flag else '')
+                    self.assertEqual(cells.get('P3', ''), 'Otros' if flag else '')
                 history = self.client.get(f'/api/projects/{project_id}/executions').json()['executions']
                 self.assertEqual(history[0]['coding_policy'], {'code_probes': flag})
                 # Export validation rejects a mismatched macro under either scope.

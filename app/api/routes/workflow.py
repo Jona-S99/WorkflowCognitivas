@@ -130,7 +130,7 @@ async def workflow_start(request: Request):
                 if payload.document_ids:
                     return {"success": False, "message": "La selección requiere el modo selected."}
                 chosen = {d["id"] for d in states if d["status"] != "completed"}
-            docs = [{"id": r.id, "name": r.name, "hash": r.sha256} for r in records if r.kind == "document" and r.id in chosen]
+            docs = [{"id": r.id, "name": r.name, "original_name": r.original_name, "hash": r.sha256} for r in records if r.kind == "document" and r.id in chosen]
             csv_files = [r for r in records if r.kind == "csv"]
             if not docs:
                 return {"success": False, "message": "No hay entrevistas pendientes o seleccionadas para codificar."}

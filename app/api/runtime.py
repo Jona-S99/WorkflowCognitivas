@@ -240,6 +240,7 @@ def run_workflow_job(job_id: str, contexto_estudio: str, inference: InferenceCon
                         "csv_text": csv_text,
                         "md_text": "",
                         "document_path": str(doc_path),
+                        "original_document_name": doc.get("original_name") or doc_name,
                         "contexto_estudio": contexto_estudio,
                         "coding_policy": inputs.get("coding_policy", {}) if project_id else {},
                         "matriz_vaciado_final": [],
